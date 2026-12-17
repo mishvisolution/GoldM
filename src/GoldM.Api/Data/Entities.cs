@@ -1,0 +1,70 @@
+namespace GoldM.Api.Data;
+
+public class AppUser
+{
+    public int UserId { get; set; }
+    public string DisplayName { get; set; } = "";
+    public string UserName { get; set; } = "";
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public string PinHash { get; set; } = "";
+    public string PinSalt { get; set; } = "";
+    public bool IsActive { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public class CaptureRegion
+{
+    public int RegionId { get; set; }
+    public int UserId { get; set; }
+    public string RegionType { get; set; } = "";
+    public int ScreenX { get; set; }
+    public int ScreenY { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public double ScaleFactor { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public AppUser? User { get; set; }
+}
+
+public class PriceTick
+{
+    public long PriceTickId { get; set; }
+    public int UserId { get; set; }
+    public DateTime CapturedAt { get; set; }
+    public decimal? Price { get; set; }
+    public string? RawText { get; set; }
+    public string Direction { get; set; } = "Unknown";
+    public AppUser? User { get; set; }
+}
+
+public class CandleLog
+{
+    public long CandleLogId { get; set; }
+    public int UserId { get; set; }
+    public DateTime OpenedAt { get; set; }
+    public DateTime ClosedAt { get; set; }
+    public int IntervalSeconds { get; set; }
+    public decimal OpenPrice { get; set; }
+    public decimal HighPrice { get; set; }
+    public decimal LowPrice { get; set; }
+    public decimal ClosePrice { get; set; }
+    public string Direction { get; set; } = "Bull";
+    public string Source { get; set; } = "Screen";
+    public AppUser? User { get; set; }
+}
+
+public class LotTrade
+{
+    public long LotTradeId { get; set; }
+    public int UserId { get; set; }
+    public DateTime BoughtAt { get; set; }
+    public DateTime? SoldAt { get; set; }
+    public decimal BuyPrice { get; set; }
+    public decimal? SellPrice { get; set; }
+    public decimal Lots { get; set; } = 1;
+    public decimal? Profit { get; set; }
+    public string Status { get; set; } = "Hold";
+    public string Scenario { get; set; } = "";
+    public AppUser? User { get; set; }
+}

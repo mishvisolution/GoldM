@@ -1,0 +1,59 @@
+<section class="popup log-popup">
+  <header class="popup-head">
+    <h1>Lots</h1>
+    <button type="button" class="popup-close" (click)="close()" aria-label="Close">×</button>
+  </header>
+  <div class="log-settings">
+    <label>
+      Lot
+      <input type="number" min="0" step="1" [value]="trade.lotSize()" (input)="setLotSize($event)" />
+    </label>
+    <label>
+      Profit %
+      <input type="number" min="0" step="0.1" [value]="trade.profitPercent()" (input)="setProfit($event)" />
+    </label>
+    <label>
+      Loss %
+      <input type="number" min="0" step="0.1" [value]="trade.lossPercent()" (input)="setLoss($event)" />
+    </label>
+    <button type="button" class="lot-apply" (click)="applyLot()">Put</button>
+  </div>
+  @if (note()) {
+    <p class="lot-note">{{ note() }}</p>
+  }
+  <section class="trade-plan">
+    <div class="plan-head">
+      <h2>{{ plan().scenario }}</h2>
+      <strong [class.up]="plan().realized > 0" [class.down]="plan().realized < 0">{{ plan().realized | number:'1.2-2' }}</strong>
+    </div>
+    <p>{{ plan().note }}</p>
+    @if (roundRows().length === 0) {
+      <p class="empty">No lot yet.</p>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Buy</th>
+              <th>Sell</th>
+              <th>Status</th>
+              <th>P/L</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (round of roundRows(); track $index) {
+              <tr [class.is-hold]="(round.status || 'Hold') === 'Hold'">
+                <td>{{ round.capturedAt | date:'HH:mm:ss' }}</td>
+                <td>{{ round.buyPrice | number:'1.2-2' }}</td>
+                <td>{{ round.sellPrice | number:'1.2-2' }}</td>
+                <td><span class="hold-pill" [class.is-sold]="round.status === 'Sold'">{{ round.status || 'Hold' }}</span></td>
+                <td [class.up]="round.profit > 0" [class.down]="round.profit < 0">{{ round.profit | number:'1.2-2' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</section>

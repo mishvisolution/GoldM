@@ -1,0 +1,17 @@
+<section class="popup settings-popup">
+  <header class="popup-head">
+    <div>
+      <span class="kicker">Settings</span>
+      <h1>Lot size</h1>
+    </div>
+    <button type="button" class="popup-close" (click)="close()" aria-label="Close">×</button>
+  </header>
+  <label>
+    Lot size
+    <input type="number" min="0" step="1" [value]="trade.lotSize()" (input)="setLotSize($event)" />
+  </label>
+  <button type="button" class="lot-apply" (click)="applyLot()">Put lot size</button>
+  @if (note()) {
+    <p class="lot-note">{{ note() }}</p>
+  }
+</section>

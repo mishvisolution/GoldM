@@ -1,0 +1,711 @@
+import { Injectable, signal } from '@angular/core';
+import { GoldMiniContract } from './models';
+
+const CLIENT_KEY = 'goldm_angel_client';
+const API_KEY = 'goldm_angel_key';
+const LOGIN_URL = 'https://apiconnect.angelone.in/rest/auth/angelbroking/user/v1/loginByPassword';
+const QUOTE_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/market/v1/quote/';
+const ORDER_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/placeOrder';
+const POSITION_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/getPosition';
+const RMS_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/user/v1/getRMS';
+const CANDLE_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/historical/v1/getCandleData';
+const SOCKET_URL = 'wss://smartapisocket.angelone.in/smart-stream';
+
+export interface PriceBar {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface DepthQuote {
+  buy: number | null;
+  sell: number | null;
+}
+
+export interface AngelPosition {
+  symbol: string;
+  exchange: string;
+  product: string;
+  instrument: string;
+  expiry: string;
+  strike: number | null;
+  optionType: string;
+  token: string;
+  lotSize: number;
+  netQty: number;
+  buyQty: number;
+  sellQty: number;
+  cfBuyQty: number;
+  cfSellQty: number;
+  buyAvg: number;
+  sellAvg: number;
+  netAvg: number;
+  ltp: number;
+  buyAmount: number;
+  sellAmount: number;
+  netValue: number;
+  realised: number;
+  unrealised: number;
+  pnl: number;
+}
+
+export interface AngelHandoff {
+  clientCode: string;
+  apiKey: string;
+  jwt: string;
+  feedToken: string;
+}
+
+interface AngelSession {
+  clientCode: string;
+  apiKey: string;
+  jwt: string;
+  feedToken: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AngelService {
+  readonly connected = signal(false);
+  readonly live = signal(false);
+  readonly status = signal('Signed out');
+  readonly prices = signal<Record<string, number>>({});
+  readonly books = signal<Record<string, DepthQuote>>({});
+  readonly orderNote = signal<string | null>(null);
+  readonly balance = signal<number | null>(null);
+  readonly clientCode = signal(localStorage.getItem(CLIENT_KEY) ?? '');
+  readonly apiKey = signal(localStorage.getItem(API_KEY) ?? '');
+
+  private session: AngelSession | null = null;
+  private socket: WebSocket | null = null;
+  private heartbeat: number | null = null;
+  private refresh: number | null = null;
+  private tokens: string[] = [];
+  private depthTokens: string[] = [];
+  private ltpSubscribed: string[] = [];
+  private depthSubscribed: string[] = [];
+  private paused = false;
+  private lastQuoteAt = 0;
+  private quoteChain: Promise<void> = Promise.resolve();
+  private readonly tickAt = new Map<string, number>();
+
+  remember(clientCode: string, apiKey: string): void {
+    this.clientCode.set(clientCode.trim());
+    this.apiKey.set(apiKey.trim());
+    localStorage.setItem(CLIENT_KEY, this.clientCode());
+    localStorage.setItem(API_KEY, this.apiKey());
+  }
+
+  async connect(clientCode: string, apiKey: string, pin: string, totp: string): Promise<void> {
+    this.remember(clientCode, apiKey);
+    this.status.set('Connecting');
+    const body = await angelFetch<LoginBody>(LOGIN_URL, {
+      method: 'POST',
+      headers: headers(apiKey),
+      body: JSON.stringify({
+        clientcode: clientCode.trim(),
+        password: pin,
+        totp: totp.trim(),
+        state: 'live'
+      })
+    });
+    const data = body.data;
+    if (!body.status || !data?.jwtToken || !data.feedToken) {
+      throw new Error(body.message || 'Angel One rejected the login.');
+    }
+    this.session = {
+      clientCode: clientCode.trim(),
+      apiKey: apiKey.trim(),
+      jwt: data.jwtToken.replace(/^Bearer\s+/i, ''),
+      feedToken: data.feedToken
+    };
+    this.connected.set(true);
+    this.status.set('Connected');
+    this.paused = false;
+    this.openSocket();
+    void this.loadBalance();
+  }
+
+  watch(contracts: GoldMiniContract[], depth: string[] = []): void {
+    this.tokens = contracts.map((contract) => contract.token);
+    const known = new Set(this.tokens);
+    this.depthTokens = [...new Set(depth.filter((token) => known.has(token)))];
+    if (this.session && !this.paused) {
+      this.replaceSubscription();
+      this.enqueueQuote(async () => {
+        await this.seedDepth();
+        await this.seedQuotes();
+      });
+    }
+  }
+
+  focus(tokens: string[]): void {
+    const known = new Set(this.tokens);
+    const next = [...new Set(tokens.filter((token) => known.has(token)))];
+    if (sameTokens(this.depthTokens, next)) return;
+    const previous = this.depthTokens.slice();
+    this.depthTokens = next;
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    const nextSet = new Set(next);
+    const previousSet = new Set(previous);
+    const leaving = previous.filter((token) => !nextSet.has(token));
+    const entering = next.filter((token) => !previousSet.has(token));
+    if (entering.length) this.sendTokens(entering, 0, 1);
+    if (leaving.length) this.sendTokens(leaving, 0, 3);
+    const back = leaving.filter((token) => known.has(token));
+    if (back.length) this.sendTokens(back, 1, 1);
+    if (entering.length) this.sendTokens(entering, 1, 3);
+    const enteringSet = new Set(entering);
+    this.ltpSubscribed = this.ltpSubscribed.filter((token) => !enteringSet.has(token));
+    for (const token of back) {
+      if (!this.ltpSubscribed.includes(token)) this.ltpSubscribed.push(token);
+    }
+    this.depthSubscribed = next.slice();
+    this.enqueueQuote(() => this.seedDepth());
+  }
+
+  pause(): void {
+    this.paused = true;
+    this.closeSocket();
+  }
+
+  resume(): void {
+    if (!this.session) return;
+    this.paused = false;
+    this.openSocket();
+    this.enqueueQuote(async () => {
+      await this.seedDepth();
+      await this.seedQuotes();
+    });
+    void this.loadBalance();
+  }
+
+  snapshot(): AngelHandoff | null {
+    if (!this.session) return null;
+    return { ...this.session };
+  }
+
+  adopt(handoff: AngelHandoff): void {
+    if (!handoff?.jwt || !handoff.feedToken) return;
+    this.session = {
+      clientCode: handoff.clientCode,
+      apiKey: handoff.apiKey,
+      jwt: handoff.jwt,
+      feedToken: handoff.feedToken
+    };
+    this.clientCode.set(handoff.clientCode);
+    this.apiKey.set(handoff.apiKey);
+    this.connected.set(true);
+    this.live.set(true);
+    this.status.set('Live');
+    this.paused = true;
+  }
+
+  ingest(prices: Record<string, number>, books: Record<string, DepthQuote>): void {
+    this.prices.set(prices ?? {});
+    this.books.set(books ?? {});
+  }
+
+  disconnect(): void {
+    this.session = null;
+    this.paused = true;
+    this.connected.set(false);
+    this.live.set(false);
+    this.status.set('Signed out');
+    this.prices.set({});
+    this.books.set({});
+    this.tickAt.clear();
+    this.depthTokens = [];
+    this.balance.set(null);
+    this.closeSocket();
+  }
+
+  async loadBalance(): Promise<void> {
+    const session = this.session;
+    if (!session) {
+      this.balance.set(null);
+      return;
+    }
+    const body = await angelFetch<RmsBody>(RMS_URL, { headers: headers(session.apiKey, session.jwt) });
+    const cash = Number(body.data?.availablecash);
+    this.balance.set(Number.isFinite(cash) ? cash : null);
+  }
+
+  async candles(token: string): Promise<PriceBar[]> {
+    const session = this.session;
+    if (!session) throw new Error('Connect to Angel One to load the chart.');
+    const to = new Date();
+    const from = new Date(to.getTime() - 5 * 24 * 60 * 60 * 1000);
+    const body = await angelFetch<CandleBody>(CANDLE_URL, {
+      method: 'POST',
+      headers: headers(session.apiKey, session.jwt),
+      body: JSON.stringify({
+        exchange: 'MCX',
+        symboltoken: token,
+        interval: 'FIVE_MINUTE',
+        fromdate: clock(from),
+        todate: clock(to)
+      })
+    });
+    if (!body.status) throw new Error(body.message || 'The chart could not be loaded.');
+    const bars = (body.data ?? []).map(toBar).filter((bar): bar is PriceBar => !!bar);
+    bars.sort((left, right) => left.time - right.time);
+    const unique = new Map<number, PriceBar>();
+    for (const bar of bars) unique.set(bar.time, bar);
+    return [...unique.values()];
+  }
+
+  async positions(): Promise<AngelPosition[]> {
+    const session = this.session;
+    if (!session) throw new Error('Connect to Angel One on Market first.');
+    const body = await angelFetch<PositionBody>(POSITION_URL, { headers: headers(session.apiKey, session.jwt) });
+    if (!body.status && !/no position/i.test(body.message || '')) {
+      throw new Error(body.message || 'Positions could not be loaded.');
+    }
+    return (body.data ?? []).map(mapPosition).sort((left, right) => {
+      const open = Number(right.netQty !== 0) - Number(left.netQty !== 0);
+      return open || left.symbol.localeCompare(right.symbol);
+    });
+  }
+
+  async placeOrder(contract: GoldMiniContract, side: 'BUY' | 'SELL', lots: number): Promise<void> {
+    const session = this.session;
+    if (!session) throw new Error('Connect to Angel One first.');
+    const quantity = Math.max(1, Math.round(lots)) * Math.max(1, contract.lotSize);
+    const confirmed = window.confirm(
+      `${side} ${contract.symbol} as a market order, ${Math.max(1, Math.round(lots))} lot (${quantity} units)? This is sent to Angel One.`
+    );
+    if (!confirmed) return;
+    this.orderNote.set(null);
+    const body = await angelFetch<OrderBody>(ORDER_URL, {
+      method: 'POST',
+      headers: headers(session.apiKey, session.jwt),
+      body: JSON.stringify({
+        variety: 'NORMAL',
+        tradingsymbol: contract.symbol,
+        symboltoken: contract.token,
+        transactiontype: side,
+        exchange: 'MCX',
+        ordertype: 'MARKET',
+        producttype: 'CARRYFORWARD',
+        duration: 'DAY',
+        price: '0',
+        squareoff: '0',
+        stoploss: '0',
+        quantity: String(quantity)
+      })
+    });
+    if (!body.status) throw new Error(body.message || 'The order was rejected.');
+    const orderId = body.data?.orderid || body.data?.orderId || '';
+    this.orderNote.set(orderId ? `${side} sent. Order ${orderId}.` : `${side} sent.`);
+  }
+
+  private openSocket(): void {
+    const session = this.session;
+    if (!session || this.paused) return;
+    this.closeSocket();
+    const url = `${SOCKET_URL}?clientCode=${encodeURIComponent(session.clientCode)}&feedToken=${encodeURIComponent(session.feedToken)}&apiKey=${encodeURIComponent(session.apiKey)}`;
+    const socket = new WebSocket(url);
+    socket.binaryType = 'arraybuffer';
+    this.socket = socket;
+    socket.onopen = () => {
+      this.live.set(true);
+      this.status.set('Live');
+      this.subscribe();
+      this.heartbeat = window.setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) socket.send('ping');
+      }, 25000);
+    };
+    socket.onmessage = (event) => {
+      void this.takeMessage(event.data);
+    };
+    socket.onerror = () => {
+      this.live.set(false);
+      this.status.set('Live feed interrupted');
+    };
+    socket.onclose = () => {
+      this.live.set(false);
+      if (this.socket === socket) this.socket = null;
+      if (!this.paused && this.session) {
+        this.refresh = window.setTimeout(() => this.openSocket(), 2000);
+      }
+    };
+  }
+
+  private subscribe(): void {
+    this.replaceSubscription();
+  }
+
+  private replaceSubscription(): void {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (this.ltpSubscribed.length) this.sendTokens(this.ltpSubscribed, 0, 1);
+    if (this.depthSubscribed.length) this.sendTokens(this.depthSubscribed, 0, 3);
+    const known = new Set(this.tokens);
+    const depth = this.depthTokens.filter((token) => known.has(token));
+    this.depthTokens = depth;
+    const depthSet = new Set(depth);
+    const ltp = this.tokens.filter((token) => !depthSet.has(token));
+    this.ltpSubscribed = ltp;
+    this.depthSubscribed = depth.slice();
+    if (ltp.length) this.sendTokens(ltp, 1, 1);
+    if (depth.length) this.sendTokens(depth, 1, 3);
+  }
+
+  private sendTokens(tokens: string[], action: 0 | 1, mode: 1 | 3): void {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    for (let index = 0; index < tokens.length; index += 100) {
+      socket.send(JSON.stringify({
+        correlationID: `g${mode}${action}${index}`.slice(0, 10),
+        action,
+        params: { mode, tokenList: [{ exchangeType: 5, tokens: tokens.slice(index, index + 100) }] }
+      }));
+    }
+  }
+
+  private async takeMessage(data: unknown): Promise<void> {
+    if (typeof data === 'string') return;
+    const buffer = data instanceof ArrayBuffer ? data : data instanceof Blob ? await data.arrayBuffer() : null;
+    if (!buffer) return;
+    this.applyTicks(readTicks(buffer));
+  }
+
+  private applyTicks(ticks: FeedTick[]): void {
+    if (ticks.length === 0) return;
+    const now = Date.now();
+    let priceChanged = false;
+    let bookChanged = false;
+    const prices = { ...this.prices() };
+    const books = { ...this.books() };
+    for (const tick of ticks) {
+      this.tickAt.set(tick.token, now);
+      if (prices[tick.token] !== tick.ltp) {
+        prices[tick.token] = tick.ltp;
+        priceChanged = true;
+      }
+      if (tick.buy == null && tick.sell == null) continue;
+      const current = books[tick.token];
+      if (!current || current.buy !== tick.buy || current.sell !== tick.sell) {
+        books[tick.token] = { buy: tick.buy, sell: tick.sell };
+        bookChanged = true;
+      }
+    }
+    if (priceChanged) this.prices.set(prices);
+    if (bookChanged) this.books.set(books);
+  }
+
+  private enqueueQuote(task: () => Promise<void>): void {
+    this.quoteChain = this.quoteChain.then(task).catch(() => undefined);
+  }
+
+  private async postQuote<T>(body: unknown): Promise<T> {
+    const session = this.session;
+    if (!session) throw new Error('Signed out');
+    const waitMs = 1100 - (Date.now() - this.lastQuoteAt);
+    if (waitMs > 0) await wait(waitMs);
+    if (this.session !== session) throw new Error('Signed out');
+    this.lastQuoteAt = Date.now();
+    return angelFetch<T>(QUOTE_URL, {
+      method: 'POST',
+      headers: headers(session.apiKey, session.jwt),
+      body: JSON.stringify(body)
+    });
+  }
+
+  private async seedQuotes(): Promise<void> {
+    const session = this.session;
+    const tokens = this.tokens.slice();
+    if (!session || tokens.length === 0) return;
+    for (let index = 0; index < tokens.length; index += 50) {
+      if (this.session !== session) return;
+      const started = Date.now();
+      try {
+        const body = await this.postQuote<QuoteBody>({ mode: 'LTP', exchangeTokens: { MCX: tokens.slice(index, index + 50) } });
+        const next: Record<string, number> = {};
+        for (const row of body.data?.fetched ?? []) {
+          const token = row.symbolToken || row.symboltoken;
+          const price = Number(row.ltp);
+          if (!token || !Number.isFinite(price) || price <= 0 || newerThan(this.tickAt, token, started)) continue;
+          next[token] = price;
+        }
+        if (Object.keys(next).length) this.prices.update((current) => ({ ...current, ...next }));
+      } catch {
+        this.status.set(this.live() ? 'Live' : 'Quote refresh failed');
+      }
+    }
+  }
+
+  private async seedDepth(): Promise<void> {
+    const session = this.session;
+    const tokens = this.depthTokens.slice();
+    if (!session || tokens.length === 0) return;
+    if (this.session !== session) return;
+    const started = Date.now();
+    try {
+      const body = await this.postQuote<FullQuoteBody>({ mode: 'FULL', exchangeTokens: { MCX: tokens } });
+      const prices: Record<string, number> = {};
+      const books: Record<string, DepthQuote> = {};
+      for (const row of body.data?.fetched ?? []) {
+        const token = row.symbolToken || row.symboltoken;
+        if (!token || newerThan(this.tickAt, token, started)) continue;
+        const ltp = Number(row.ltp);
+        if (Number.isFinite(ltp) && ltp > 0) prices[token] = ltp;
+        const buy = bestAsk(row.depth?.sell);
+        const sell = bestBid(row.depth?.buy);
+        if (buy != null || sell != null) books[token] = { buy, sell };
+      }
+      if (Object.keys(prices).length) this.prices.update((current) => ({ ...current, ...prices }));
+      if (Object.keys(books).length) this.books.update((current) => ({ ...current, ...books }));
+    } catch {
+      this.status.set(this.live() ? 'Live' : 'Quote refresh failed');
+    }
+  }
+
+  private closeSocket(): void {
+    if (this.heartbeat != null) {
+      window.clearInterval(this.heartbeat);
+      this.heartbeat = null;
+    }
+    if (this.refresh != null) {
+      window.clearTimeout(this.refresh);
+      this.refresh = null;
+    }
+    const socket = this.socket;
+    this.socket = null;
+    this.ltpSubscribed = [];
+    this.depthSubscribed = [];
+    if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
+    this.live.set(false);
+  }
+}
+
+function headers(apiKey: string, jwt?: string): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'X-UserType': 'USER',
+    'X-SourceID': 'WEB',
+    'X-ClientLocalIP': '127.0.0.1',
+    'X-ClientPublicIP': '127.0.0.1',
+    'X-MACAddress': '00:00:00:00:00:00',
+    'X-PrivateKey': apiKey,
+    ...(jwt ? { Authorization: `Bearer ${jwt}` } : {})
+  };
+}
+
+async function angelFetch<T>(url: string, init: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch {
+    throw new Error('Angel One could not be reached.');
+  }
+  const body = await response.json().catch(() => null) as (T & { message?: string; status?: boolean }) | null;
+  if (!response.ok) throw new Error(body?.message || 'Angel One rejected the request.');
+  if (!body) throw new Error('Angel One returned an empty response.');
+  return body;
+}
+
+function readTicks(buffer: ArrayBuffer): FeedTick[] {
+  const view = new DataView(buffer);
+  const ticks: FeedTick[] = [];
+  let offset = 0;
+  while (offset + 51 <= buffer.byteLength) {
+    const mode = view.getUint8(offset);
+    const size = mode === 1 ? 51 : mode === 2 ? 123 : mode === 3 ? 379 : 0;
+    if (!size || offset + size > buffer.byteLength) break;
+    const tick = readTick(view, offset, mode);
+    if (tick) ticks.push(tick);
+    offset += size;
+  }
+  return ticks;
+}
+
+function readTick(view: DataView, offset: number, mode: number): FeedTick | null {
+  const bytes = new Uint8Array(view.buffer, view.byteOffset + offset + 2, 25);
+  const end = bytes.indexOf(0);
+  const token = new TextDecoder().decode(end < 0 ? bytes : bytes.subarray(0, end)).trim();
+  const scale = view.getUint8(offset + 1) === 13 ? 10000000 : 100;
+  const ltp = Number(view.getBigInt64(offset + 43, true)) / scale;
+  if (!token || !Number.isFinite(ltp) || ltp <= 0) return null;
+  if (mode !== 3) return { token, ltp, buy: null, sell: null };
+  return { token, ltp, ...readBook(view, offset, scale) };
+}
+
+function readBook(view: DataView, offset: number, scale: number): DepthQuote {
+  let bid = 0;
+  let ask = 0;
+  for (let level = 0; level < 10; level++) {
+    const start = offset + 147 + level * 20;
+    const flag = view.getInt16(start, true);
+    const price = Number(view.getBigInt64(start + 10, true)) / scale;
+    if (!Number.isFinite(price) || price <= 0) continue;
+    if (flag === 1 && price > bid) bid = price;
+    if (flag === 0 && (ask === 0 || price < ask)) ask = price;
+  }
+  return { buy: ask > 0 ? ask : null, sell: bid > 0 ? bid : null };
+}
+
+function bestBid(levels?: { price?: number | string }[]): number | null {
+  let best = 0;
+  for (const level of levels ?? []) {
+    const price = Number(level?.price);
+    if (Number.isFinite(price) && price > best) best = price;
+  }
+  return best > 0 ? best : null;
+}
+
+function bestAsk(levels?: { price?: number | string }[]): number | null {
+  let best = 0;
+  for (const level of levels ?? []) {
+    const price = Number(level?.price);
+    if (Number.isFinite(price) && price > 0 && (best === 0 || price < best)) best = price;
+  }
+  return best > 0 ? best : null;
+}
+
+function newerThan(at: Map<string, number>, token: string, started: number): boolean {
+  return (at.get(token) ?? 0) > started;
+}
+
+function sameTokens(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((token, index) => token === right[index]);
+}
+
+function clock(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function toBar(row: unknown): PriceBar | null {
+  if (!Array.isArray(row) || row.length < 5) return null;
+  const time = Math.floor(new Date(String(row[0])).getTime() / 1000);
+  const open = Number(row[1]);
+  const high = Number(row[2]);
+  const low = Number(row[3]);
+  const close = Number(row[4]);
+  if (!Number.isFinite(time) || ![open, high, low, close].every(Number.isFinite)) return null;
+  return { time, open, high, low, close };
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+interface LoginBody {
+  status?: boolean;
+  message?: string;
+  data?: { jwtToken?: string; feedToken?: string };
+}
+
+interface PositionBody {
+  status?: boolean;
+  message?: string;
+  data?: PositionRow[] | null;
+}
+
+interface PositionRow {
+  exchange?: string;
+  symboltoken?: string;
+  producttype?: string;
+  tradingsymbol?: string;
+  instrumenttype?: string;
+  buyqty?: string;
+  sellqty?: string;
+  buyamount?: string;
+  sellamount?: string;
+  strikeprice?: string;
+  optiontype?: string;
+  expirydate?: string;
+  lotsize?: string;
+  cfbuyqty?: string;
+  cfsellqty?: string;
+  buyavgprice?: string;
+  sellavgprice?: string;
+  avgnetprice?: string;
+  netvalue?: string;
+  netqty?: string;
+  netprice?: string;
+  ltp?: string;
+  pnl?: string;
+  unrealised?: string;
+  realised?: string;
+}
+
+function mapPosition(row: PositionRow): AngelPosition {
+  const realised = money(row.realised);
+  const unrealised = money(row.unrealised);
+  const pnl = row.pnl == null || row.pnl === '' ? realised + unrealised : money(row.pnl);
+  return {
+    symbol: row.tradingsymbol || '—',
+    exchange: row.exchange || '—',
+    product: row.producttype || '—',
+    instrument: row.instrumenttype || '—',
+    expiry: row.expirydate || '—',
+    strike: row.strikeprice == null || row.strikeprice === '' ? null : money(row.strikeprice),
+    optionType: row.optiontype || '—',
+    token: row.symboltoken || '',
+    lotSize: money(row.lotsize),
+    netQty: money(row.netqty),
+    buyQty: money(row.buyqty),
+    sellQty: money(row.sellqty),
+    cfBuyQty: money(row.cfbuyqty),
+    cfSellQty: money(row.cfsellqty),
+    buyAvg: money(row.buyavgprice),
+    sellAvg: money(row.sellavgprice),
+    netAvg: money(row.avgnetprice || row.netprice),
+    ltp: money(row.ltp),
+    buyAmount: money(row.buyamount),
+    sellAmount: money(row.sellamount),
+    netValue: money(row.netvalue),
+    realised,
+    unrealised,
+    pnl
+  };
+}
+
+function money(value: string | undefined): number {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+interface OrderBody {
+  status?: boolean;
+  message?: string;
+  data?: { orderid?: string; orderId?: string };
+}
+
+interface QuoteBody {
+  data?: { fetched?: { symbolToken?: string; symboltoken?: string; ltp?: number | string }[] };
+}
+
+interface FullQuoteBody {
+  data?: {
+    fetched?: {
+      symbolToken?: string;
+      symboltoken?: string;
+      ltp?: number | string;
+      depth?: { buy?: { price?: number | string }[]; sell?: { price?: number | string }[] };
+    }[];
+  };
+}
+
+interface FeedTick {
+  token: string;
+  ltp: number;
+  buy: number | null;
+  sell: number | null;
+}
+
+interface RmsBody {
+  data?: { availablecash?: string | number };
+}
+
+interface CandleBody {
+  status?: boolean;
+  message?: string;
+  data?: unknown[];
+}

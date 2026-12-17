@@ -1,0 +1,55 @@
+<div class="login-page">
+  <div class="login-card">
+    <section class="login-left">
+      <span class="bubble bubble-1"></span>
+      <span class="bubble bubble-2"></span>
+      <span class="bubble bubble-3"></span>
+      <span class="bubble bubble-4"></span>
+      <div class="login-left-content">
+        <p class="welcome-label">Welcome</p>
+        <h2 class="welcome-company">GoldM</h2>
+        <p class="welcome-sub">Keep Chrome on the chart. This window stays above it, reads the price, and logs each candle.</p>
+      </div>
+    </section>
+
+    <section class="login-right">
+      <h2 class="form-heading">Sign in</h2>
+      <p class="form-sub">Enter the 4-digit PIN for this workstation.</p>
+
+      <form (submit)="$event.preventDefault(); submit()">
+        <div class="pin-row" (paste)="onPaste($event)">
+          @for (digit of digits(); track $index) {
+            <input
+              #pinBox
+              class="pin-box"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="4"
+              [value]="digit"
+              (input)="onDigit($index, $event)"
+              (keydown)="onKey($index, $event)"
+            />
+          }
+        </div>
+
+        @if (error()) {
+          <p class="form-error">{{ error() }}</p>
+        }
+
+        <button class="login-submit-btn" type="submit" [disabled]="submitting() || digits().join('').length !== 4">
+          {{ submitting() ? 'Signing in…' : 'Sign in' }}
+        </button>
+      </form>
+
+      <p class="api-note" [class.is-offline]="apiOnline() === false">
+        @if (apiOnline() === null) {
+          Checking the API…
+        } @else if (apiOnline()) {
+          API ready at {{ apiBase }}
+        } @else {
+          API is not reachable at {{ apiBase }}
+        }
+      </p>
+    </section>
+  </div>
+</div>

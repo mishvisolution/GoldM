@@ -1,0 +1,76 @@
+<section class="hero">
+  <div>
+    <span class="kicker">GoldM</span>
+    <h1>Welcome, {{ displayName() }}</h1>
+    <p>Day-wise profit and loss for each 1-lot buy and sell.</p>
+  </div>
+  <button type="button" class="ghost-btn" (click)="load()">Refresh</button>
+</section>
+
+@if (loading()) {
+  <p class="muted">Loading dashboard…</p>
+} @else if (error()) {
+  <p class="form-error">{{ error() }}</p>
+}
+
+<section class="kpi-row">
+  <article class="kpi">
+    <span>Today</span>
+    <strong [class.up]="todayProfit() > 0" [class.down]="todayProfit() < 0">{{ todayProfit() | number:'1.2-4' }}</strong>
+    <small>{{ todayCount() }} lot{{ todayCount() === 1 ? '' : 's' }}</small>
+  </article>
+  <article class="kpi">
+    <span>All days</span>
+    <strong [class.up]="totalProfit() > 0" [class.down]="totalProfit() < 0">{{ totalProfit() | number:'1.2-4' }}</strong>
+    <small>{{ closedCount() }} closed lots</small>
+  </article>
+  <article class="kpi">
+    <span>Open lot</span>
+    <strong>
+      @if (openTrade(); as open) {
+        {{ open.buyPrice | number:'1.2-4' }}
+      } @else {
+        —
+      }
+    </strong>
+    <small>{{ openTrade() ? 'Bought, waiting for the sell' : 'No open lot' }}</small>
+  </article>
+</section>
+
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <span class="kicker">Today</span>
+      <h2>Profit and loss</h2>
+    </div>
+    <a class="ghost-btn" routerLink="/logs">Full report</a>
+  </header>
+  @if (!loading() && todayTrades().length === 0) {
+    <p class="empty">No lots today. Start Capture and each buy is saved here as Hold.</p>
+  } @else if (todayTrades().length > 0) {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Buy</th>
+            <th>Sell</th>
+            <th>Status</th>
+            <th>Profit / Loss</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (trade of todayTrades(); track trade.lotTradeId) {
+            <tr [class.is-hold]="(trade.status || (trade.soldAt ? 'Sold' : 'Hold')) === 'Hold'">
+              <td>{{ (trade.soldAt || trade.boughtAt) | date:'HH:mm:ss' }}</td>
+              <td>{{ trade.buyPrice | number:'1.2-4' }}</td>
+              <td>{{ trade.sellPrice | number:'1.2-4' }}</td>
+              <td><span class="hold-pill" [class.is-sold]="(trade.status || (trade.soldAt ? 'Sold' : 'Hold')) !== 'Hold'">{{ trade.status || (trade.soldAt ? 'Sold' : 'Hold') }}</span></td>
+              <td [class.up]="(trade.profit ?? 0) > 0" [class.down]="(trade.profit ?? 0) < 0">{{ trade.profit | number:'1.2-4' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

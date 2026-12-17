@@ -1,0 +1,142 @@
+import { Component, inject, OnInit, signal } from '@angular/core';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
+import { AuthService } from '../../core/auth.service';
+import { errorMessage } from '../../core/api';
+import { TrackingService } from '../../core/tracking.service';
+import { TradeSettings } from '../../core/trade-settings';
+import { PositionsPage } from '../positions/positions';
+
+
+@Component({
+  selector: 'app-shell',
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, PositionsPage],
+  templateUrl: './shell.html'
+})
+export class ShellPage implements OnInit {
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  readonly tracking = inject(TrackingService);
+  readonly trade = inject(TradeSettings);
+  readonly loadError = signal<string | null>(null);
+  readonly captureActive = signal(this.router.url.startsWith('/capture'));
+  readonly angelActive = signal(this.hidesSettings(this.router.url));
+  readonly marketActive = signal(this.router.url.startsWith('/angel'));
+  readonly positionsOpen = signal(false);
+  readonly fullWidth = signal(true);
+
+  ngOnInit(): void {
+    this.router.events.pipe(filter((event) => event instanceof NavigationEnd)).subscribe(() => {
+      const onCapture = this.router.url.startsWith('/capture');
+      this.angelActive.set(this.hidesSettings(this.router.url));
+      this.marketActive.set(this.router.url.startsWith('/angel'));
+      if (this.captureActive() && !onCapture) {
+        void this.restoreApp();
+        return;
+      }
+      this.captureActive.set(onCapture);
+    });
+    if (window.goldm?.isDesktop) {
+      void window.goldm.setAlwaysOnTop(true);
+    }
+    void this.tracking.loadRegions().catch((error) => {
+      this.loadError.set(errorMessage(error, 'Saved screen areas could not be loaded.'));
+    });
+  }
+
+  showPositions(): boolean {
+    return this.marketActive() && this.positionsOpen();
+  }
+
+  togglePositions(): void {
+    const open = !this.positionsOpen();
+    this.positionsOpen.set(open);
+    if (open && !this.router.url.startsWith('/angel')) {
+      void this.router.navigate(['/angel']);
+    }
+  }
+
+  private hidesSettings(url: string): boolean {
+    return url.startsWith('/angel') || url.startsWith('/positions');
+  }
+
+  setLotSize(event: Event): void {
+    this.trade.setLotSize(numberFrom(event));
+  }
+
+  setProfit(event: Event): void {
+    this.trade.setProfitPercent(numberFrom(event));
+  }
+
+  setLoss(event: Event): void {
+    this.trade.setLossPercent(numberFrom(event));
+  }
+
+  openCapture(event: Event): void {
+    event.preventDefault();
+    if (this.captureActive()) return;
+    void this.openCaptureBar();
+  }
+
+  private async openCaptureBar(): Promise<void> {
+    if (window.goldm?.isDesktop) await window.goldm.enterCapture();
+    this.captureActive.set(true);
+    await this.router.navigate(['/capture']);
+    await window.goldm?.revealWindow();
+  }
+
+  private async restoreApp(): Promise<void> {
+    if (window.goldm?.isDesktop) await window.goldm.exitCapture();
+    this.captureActive.set(false);
+    await window.goldm?.revealWindow();
+  }
+
+  minimize(): void {
+    window.goldm?.minimizeWindow();
+  }
+
+  zoom(event?: Event): void {
+    const target = event?.target as HTMLElement | undefined;
+    if (target?.closest('button, a, input, label, select')) return;
+    window.goldm?.endDrag();
+    void window.goldm?.zoomWindow().then((filled) => this.fullWidth.set(!!filled));
+  }
+
+  titleDown(event: PointerEvent): void {
+    if (event.button !== 0 || event.detail > 1) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('button, a, input, label, select')) return;
+    const header = event.currentTarget as HTMLElement;
+    header.setPointerCapture(event.pointerId);
+    const startX = event.screenX;
+    const startY = event.screenY;
+    const move = (ev: PointerEvent) => {
+      window.goldm?.dragWindow(ev.screenX - startX, ev.screenY - startY);
+    };
+    header.addEventListener('pointermove', move);
+    const stop = () => {
+      header.removeEventListener('pointermove', move);
+      header.removeEventListener('pointerup', stop);
+      window.goldm?.endDrag();
+    };
+    header.addEventListener('pointerup', stop);
+  }
+
+  titleUp(): void {
+    window.goldm?.endDrag();
+  }
+
+  closeApp(): void {
+    window.goldm?.closeWindow();
+  }
+
+  signOut(): void {
+    this.tracking.stop();
+    this.auth.signOut();
+    void this.router.navigate(['/login']);
+  }
+}
+
+function numberFrom(event: Event): number {
+  return Number((event.target as HTMLInputElement).value);
+}

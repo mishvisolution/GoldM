@@ -1,0 +1,212 @@
+<div class="angel-page" [class.is-popup]="popup()">
+  <aside class="angel-side">
+    <section class="angel-client">
+    <div class="angel-side-head">
+      <span class="kicker">Angel One</span>
+      <strong>Client</strong>
+      <span class="status-pill" [class.is-live]="angel.connected()">{{ angel.connected() ? angel.status() : 'Signed out' }}</span>
+      @if (angel.connected()) {
+        <button type="button" class="ghost-btn" (click)="angel.disconnect()">Sign out</button>
+      } @else {
+        <button type="button" class="lot-apply" (click)="connect()">Connect</button>
+      }
+    </div>
+
+    <section class="angel-connect">
+      <label>
+        Client code
+        <input [value]="angel.clientCode()" (input)="setClient($event)" autocomplete="username" />
+      </label>
+      <label>
+        API key
+        <input [value]="angel.apiKey()" (input)="setKey($event)" autocomplete="off" />
+      </label>
+      <label>
+        PIN
+        <input type="password" [value]="pin()" (input)="setPin($event)" autocomplete="current-password" />
+      </label>
+      <label>
+        TOTP
+        <input inputmode="numeric" maxlength="6" [value]="totp()" (input)="setTotp($event)" autocomplete="one-time-code" />
+      </label>
+    </section>
+
+    @if (error()) {
+      <p class="form-error">{{ error() }}</p>
+    }
+    @if (angel.orderNote()) {
+      <p class="angel-note">{{ angel.orderNote() }}</p>
+    }
+    </section>
+
+    <section class="angel-market">
+    <label class="commodity-filter">
+      Commodity
+      <select #commodityPick (change)="chooseCommodity($event)">
+        @for (item of commodities(); track item.code) {
+          <option [value]="item.code" [selected]="item.code === commodity()">{{ item.name }}</option>
+        }
+      </select>
+    </label>
+    <div class="angel-filters">
+      <label>
+        Expiry
+        <select (change)="chooseExpiry($event)">
+          @for (item of expiries(); track item) {
+            <option [value]="item" [selected]="item === expiry()">{{ expiryLabel(item) }}</option>
+          }
+        </select>
+      </label>
+      <label>
+        Strike
+        <input [value]="strikeFilter()" (input)="setStrikeFilter($event)" placeholder="128000" />
+      </label>
+      <label>
+        Lots
+        <input type="number" min="1" step="1" [value]="lots()" (input)="setLots($event)" />
+      </label>
+    </div>
+
+    <div class="angel-side-stats">
+      <div>
+        <span>Available</span>
+        <strong>{{ angel.balance() == null ? '—' : (angel.balance() | number:'1.2-2') }}</strong>
+      </div>
+      <div>
+        <span>Future</span>
+        <strong>{{ price(future()) == null ? '—' : (price(future()) | number:'1.2-2') }}</strong>
+        <small>{{ future()?.symbol || commodity() }}</small>
+      </div>
+    </div>
+    </section>
+
+    @if (loading()) {
+      <p class="muted">Loading the option chain…</p>
+    } @else if (visibleRows().length === 0) {
+      <p class="empty">{{ rows().length ? 'No strike matches that filter.' : 'No options were found for this expiry.' }}</p>
+    } @else {
+      <div class="table-wrap angel-chain">
+        <table>
+          <thead>
+            <tr>
+              <th>Call</th>
+              <th>Strike</th>
+              <th>Put</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of visibleRows(); track row.strike) {
+              <tr [class.is-atm]="row.strike === atm()" [class.is-picked]="isOpen(row.strike)">
+                <td class="chain-last">{{ price(row.call) == null ? '—' : (price(row.call) | number:'1.2-2') }}</td>
+                <td>
+                  <button type="button" class="chain-strike" (click)="openStrike(row)">{{ row.strike | number:'1.0-0' }}</button>
+                </td>
+                <td class="chain-last">{{ price(row.put) == null ? '—' : (price(row.put) | number:'1.2-2') }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </aside>
+
+  <section class="angel-main">
+    @if (boards().length === 0) {
+      <p class="empty">Select a strike. Each strike opens its own section.</p>
+    } @else {
+      @for (board of boards(); track board.key) {
+        <article class="strike-board">
+          <div class="board-head">
+            <strong>{{ commodityName() }} {{ expiryLabel(expiry()) }} {{ board.side }} {{ board.strike | number:'1.0-0' }}</strong>
+            <div class="board-actions">
+              <button type="button" [class.is-on]="board.chart === 'candle'" (click)="setChart(board, 'candle')">Candle</button>
+              <button type="button" [class.is-on]="board.chart === 'line'" (click)="setChart(board, 'line')">Line</button>
+              <button type="button" class="angel-live-buy" [disabled]="!angel.connected() || !contractOf(board)" (click)="order(contractOf(board), 'BUY', $event)">
+                Buy @ {{ quote(contractOf(board), 'buy') == null ? '—' : (quote(contractOf(board), 'buy') | number:'1.2-2') }}
+              </button>
+              <span class="angel-live-qty">{{ lots() }}</span>
+              <button type="button" class="angel-live-sell" [disabled]="!angel.connected() || !contractOf(board)" (click)="order(contractOf(board), 'SELL', $event)">
+                Sell @ {{ quote(contractOf(board), 'sell') == null ? '—' : (quote(contractOf(board), 'sell') | number:'1.2-2') }}
+              </button>
+              <button type="button" class="trade-start" [class.is-on]="board.trading" [disabled]="board.trading" (click)="startTrading(board)">Start</button>
+              <button type="button" class="trade-stop" [disabled]="!board.trading" (click)="stopTrading(board)">Stop</button>
+            </div>
+            <div class="board-last">
+              <span>Latest</span>
+              <strong>{{ boardPrice(board) == null ? '—' : (boardPrice(board) | number:'1.2-2') }}</strong>
+            </div>
+            @if (!popup()) {
+              <button type="button" (click)="popBoard(board)">Window</button>
+            }
+            <button type="button" class="board-close" [disabled]="board.trading" [attr.title]="board.trading ? 'Stop trading before closing' : 'Close'" (click)="closeBoard(board)" aria-label="Close">×</button>
+          </div>
+          <div class="strike-board-body">
+            <div class="strike-chart">
+              <span>Last hour</span>
+              @if (board.chartLoading) {
+                <p class="muted">Loading the 5-minute chart…</p>
+              } @else if (board.chartError) {
+                <p class="form-error">{{ board.chartError }}</p>
+              }
+              @if (board.bars.length && board.chart === 'candle') {
+                <app-price-chart [bars]="board.bars" [livePrice]="boardPrice(board)" [buyPrice]="quote(contractOf(board), 'buy')" [sellPrice]="quote(contractOf(board), 'sell')" mode="candle" />
+              } @else if (board.bars.length) {
+                <app-price-chart [bars]="board.bars" [livePrice]="boardPrice(board)" mode="line" />
+              }
+            </div>
+            <div class="strike-trade">
+              <div class="settings-fields">
+                <label>
+                  Lot size
+                  <input type="number" min="0" step="1" [value]="trade.lotSize()" (input)="setLot($event)" />
+                </label>
+                <label>
+                  Profit %
+                  <input type="number" min="0" step="0.1" [value]="trade.profitPercent()" (input)="setProfit($event)" />
+                </label>
+                <label>
+                  Loss %
+                  <input type="number" min="0" step="0.1" [value]="trade.lossPercent()" (input)="setLoss($event)" />
+                </label>
+              </div>
+              <div class="plan-head">
+                <h2>{{ board.view.scenario }}</h2>
+                <strong [class.up]="board.view.realized > 0" [class.down]="board.view.realized < 0">{{ board.view.realized | number:'1.2-2' }}</strong>
+              </div>
+              <p>{{ board.trading ? board.view.note : 'Trading is stopped for this strike.' }}</p>
+              <p class="paper-note">Paper only. This uses the Capture rules and does not send an order.</p>
+              @if (boardRounds(board).length === 0) {
+                <p class="empty">No lot yet.</p>
+              } @else {
+                <div class="table-wrap angel-rounds">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>Buy</th>
+                        <th>Sell</th>
+                        <th>Status</th>
+                        <th>P/L</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (round of boardRounds(board); track round.at) {
+                        <tr [class.is-hold]="round.status === 'Hold'">
+                          <td>{{ round.at | date:'HH:mm:ss' }}</td>
+                          <td>{{ round.buyPrice | number:'1.2-2' }}</td>
+                          <td>{{ round.sellPrice | number:'1.2-2' }}</td>
+                          <td><span class="hold-pill" [class.is-sold]="round.status === 'Sold'">{{ round.status }}</span></td>
+                          <td [class.up]="round.profit > 0" [class.down]="round.profit < 0">{{ round.profit | number:'1.2-2' }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+          </div>
+        </article>
+      }
+    }
+  </section>
+</div>

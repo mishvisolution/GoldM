@@ -1,0 +1,125 @@
+<section class="positions-view" [class.is-dock]="docked()">
+  @if (docked()) {
+    <header class="positions-dock-head">
+      <strong>Positions</strong>
+      <span>Open <b>{{ openCount() }}</b></span>
+      <span>Realised <b [class.up]="realised() > 0" [class.down]="realised() < 0">{{ realised() | number:'1.2-2' }}</b></span>
+      <span>Unrealised <b [class.up]="unrealised() > 0" [class.down]="unrealised() < 0">{{ unrealised() | number:'1.2-2' }}</b></span>
+      <span>P/L <b [class.up]="total() > 0" [class.down]="total() < 0">{{ total() | number:'1.2-2' }}</b></span>
+      @if (updatedAt()) {
+        <span class="muted">{{ updatedAt() | date:'HH:mm:ss' }}</span>
+      }
+      <button type="button" (click)="reload()">Refresh</button>
+      <button type="button" (click)="hide.emit()">Hide</button>
+    </header>
+  } @else {
+    <section class="hero compact">
+      <div>
+        <span class="kicker">Angel One</span>
+        <h1>Positions</h1>
+        <p>Open positions and profit or loss from the Angel One position book.</p>
+      </div>
+      <div class="hero-side">
+        @if (updatedAt()) {
+          <span class="muted">Updated {{ updatedAt() | date:'HH:mm:ss' }}</span>
+        }
+        <button type="button" class="ghost-btn" (click)="reload()">Refresh</button>
+      </div>
+    </section>
+
+    <div class="kpi-row">
+      <article class="kpi">
+        <span>Open</span>
+        <strong>{{ openCount() }}</strong>
+        <small>{{ rows().length }} in the book</small>
+      </article>
+      <article class="kpi">
+        <span>Realised</span>
+        <strong [class.up]="realised() > 0" [class.down]="realised() < 0">{{ realised() | number:'1.2-2' }}</strong>
+      </article>
+      <article class="kpi">
+        <span>Unrealised</span>
+        <strong [class.up]="unrealised() > 0" [class.down]="unrealised() < 0">{{ unrealised() | number:'1.2-2' }}</strong>
+      </article>
+      <article class="kpi">
+        <span>Profit / loss</span>
+        <strong [class.up]="total() > 0" [class.down]="total() < 0">{{ total() | number:'1.2-2' }}</strong>
+      </article>
+    </div>
+  }
+
+  <div class="positions-book">
+    @if (loading() && rows().length === 0) {
+      <p class="muted">Loading positions…</p>
+    } @else if (error()) {
+      <p class="form-error">{{ error() }}</p>
+    } @else if (rows().length === 0) {
+      <p class="empty">No positions in the Angel One book.</p>
+    } @else {
+      <section class="panel">
+        <div class="table-wrap">
+          <table class="positions-table">
+            <thead>
+              <tr>
+                <th>Symbol</th>
+                <th>Status</th>
+                <th>Exchange</th>
+                <th>Product</th>
+                <th>Instrument</th>
+                <th>Expiry</th>
+                <th>Strike</th>
+                <th>Type</th>
+                <th>Lot</th>
+                <th>Net qty</th>
+                <th>Buy qty</th>
+                <th>Sell qty</th>
+                <th>CF buy</th>
+                <th>CF sell</th>
+                <th>Buy avg</th>
+                <th>Sell avg</th>
+                <th>Net avg</th>
+                <th>LTP</th>
+                <th>Buy amount</th>
+                <th>Sell amount</th>
+                <th>Net value</th>
+                <th>Realised</th>
+                <th>Unrealised</th>
+                <th>P&amp;L</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of rows(); track row.symbol + row.product + row.token) {
+                <tr [class.is-hold]="row.netQty !== 0">
+                  <td>{{ row.symbol }}</td>
+                  <td><span class="hold-pill" [class.is-sold]="row.netQty === 0">{{ row.netQty === 0 ? 'Closed' : 'Open' }}</span></td>
+                  <td>{{ row.exchange }}</td>
+                  <td>{{ row.product }}</td>
+                  <td>{{ row.instrument }}</td>
+                  <td>{{ row.expiry }}</td>
+                  <td>{{ row.strike == null ? '—' : (row.strike | number:'1.2-2') }}</td>
+                  <td>{{ row.optionType }}</td>
+                  <td>{{ row.lotSize | number:'1.0-0' }}</td>
+                  <td>{{ row.netQty | number:'1.0-0' }}</td>
+                  <td>{{ row.buyQty | number:'1.0-0' }}</td>
+                  <td>{{ row.sellQty | number:'1.0-0' }}</td>
+                  <td>{{ row.cfBuyQty | number:'1.0-0' }}</td>
+                  <td>{{ row.cfSellQty | number:'1.0-0' }}</td>
+                  <td>{{ row.buyAvg | number:'1.2-2' }}</td>
+                  <td>{{ row.sellAvg | number:'1.2-2' }}</td>
+                  <td>{{ row.netAvg | number:'1.2-2' }}</td>
+                  <td>{{ row.ltp | number:'1.2-2' }}</td>
+                  <td>{{ row.buyAmount | number:'1.2-2' }}</td>
+                  <td>{{ row.sellAmount | number:'1.2-2' }}</td>
+                  <td>{{ row.netValue | number:'1.2-2' }}</td>
+                  <td [class.up]="row.realised > 0" [class.down]="row.realised < 0">{{ row.realised | number:'1.2-2' }}</td>
+                  <td [class.up]="row.unrealised > 0" [class.down]="row.unrealised < 0">{{ row.unrealised | number:'1.2-2' }}</td>
+                  <td [class.up]="row.pnl > 0" [class.down]="row.pnl < 0">{{ row.pnl | number:'1.2-2' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+  </div>
+</section>

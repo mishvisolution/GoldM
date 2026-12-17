@@ -1,0 +1,29 @@
+<header class="capture-toolbar">
+  <button type="button" class="back-btn" (click)="back()" aria-label="Back to GoldM">‹</button>
+  <strong class="capture-title">{{ tracking.running() ? 'AI-GOLDM' : 'Capture' }}</strong>
+
+  <div class="capture-tools">
+    <button type="button" class="tool buy" [class.is-on]="armed() === 'buy'" [class.has]="marked('buy')" (click)="arm('buy')">Buy</button>
+    <button type="button" class="tool sell" [class.is-on]="armed() === 'sell'" [class.has]="marked('sell')" (click)="arm('sell')">Sell</button>
+    <button type="button" class="tool buy-lot" [class.is-on]="armed() === 'buyLot'" [class.has]="marked('buyLot')" (click)="arm('buyLot')">Buy lot</button>
+    <button type="button" class="tool place-buy" [class.is-on]="armed() === 'placeBuy'" [class.has]="marked('placeBuy')" (click)="arm('placeBuy')">Place buy</button>
+    <button type="button" class="tool sell-lot" [class.is-on]="armed() === 'sellLot'" [class.has]="marked('sellLot')" (click)="arm('sellLot')">Sell lot</button>
+    <button type="button" class="tool place-sell" [class.is-on]="armed() === 'placeSell'" [class.has]="marked('placeSell')" (click)="arm('placeSell')">Place sell</button>
+    @if (tracking.running()) {
+      <button type="button" class="stop-btn" (click)="stop()">Stop</button>
+      <span class="session-time">{{ elapsed() }}</span>
+    } @else {
+      <button type="button" class="start-btn" [disabled]="!canStart()" (click)="start()">Start</button>
+    }
+  </div>
+
+  <div class="capture-side">
+    <span class="live buy">Buy {{ tracking.buyPrice() == null ? '—' : (tracking.buyPrice() | number:'1.2-4') }}</span>
+    <span class="live sell">Sell {{ tracking.sellPrice() == null ? '—' : (tracking.sellPrice() | number:'1.2-4') }}</span>
+    <span class="plan-pill">{{ tracking.planBadge() }}</span>
+    <button type="button" class="log-btn" (click)="openLog()">Log</button>
+  </div>
+</header>
+@if (message()) {
+  <p class="capture-note">{{ message() }}</p>
+}

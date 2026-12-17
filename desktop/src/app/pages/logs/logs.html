@@ -1,0 +1,54 @@
+<section class="hero compact">
+  <div>
+    <span class="kicker">Report</span>
+    <h1>Day-wise profit and loss</h1>
+    <p>Each lot, including a hold, grouped by day.</p>
+  </div>
+  <button type="button" class="ghost-btn" (click)="reload()">Refresh</button>
+</section>
+
+@if (loading()) {
+  <p class="muted">Loading report…</p>
+} @else if (error()) {
+  <p class="form-error">{{ error() }}</p>
+}
+
+@if (!loading() && days().length === 0) {
+  <p class="empty">No lots yet.</p>
+}
+
+@for (day of days(); track day.key) {
+  <section class="panel">
+    <header class="panel-head">
+      <div>
+        <span class="kicker">{{ day.count }} lot{{ day.count === 1 ? '' : 's' }}</span>
+        <h2>{{ day.label }}</h2>
+      </div>
+      <strong [class.up]="day.profit > 0" [class.down]="day.profit < 0">{{ day.profit | number:'1.2-4' }}</strong>
+    </header>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Buy</th>
+            <th>Sell</th>
+            <th>Status</th>
+            <th>Profit / Loss</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (trade of day.trades; track trade.lotTradeId) {
+            <tr [class.is-hold]="(trade.status || (trade.soldAt ? 'Sold' : 'Hold')) === 'Hold'">
+              <td>{{ (trade.soldAt || trade.boughtAt) | date:'HH:mm:ss' }}</td>
+              <td>{{ trade.buyPrice | number:'1.2-4' }}</td>
+              <td>{{ trade.sellPrice | number:'1.2-4' }}</td>
+              <td><span class="hold-pill" [class.is-sold]="(trade.status || (trade.soldAt ? 'Sold' : 'Hold')) !== 'Hold'">{{ trade.status || (trade.soldAt ? 'Sold' : 'Hold') }}</span></td>
+              <td [class.up]="(trade.profit ?? 0) > 0" [class.down]="(trade.profit ?? 0) < 0">{{ trade.profit | number:'1.2-4' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
