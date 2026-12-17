@@ -1,0 +1,136 @@
+<section class="dash-hero">
+  <div>
+    <span class="kicker">Admin</span>
+    <h1>Users</h1>
+    <p>Create accounts, change an MPIN, and choose who may sign in from more than one computer.</p>
+  </div>
+</section>
+
+@if (error()) {
+  <p class="form-error">{{ error() }}</p>
+}
+@if (note()) {
+  <p class="settings-ok">{{ note() }}</p>
+}
+
+<section class="dash-panel user-form" #accountForm [class.is-edit]="editing()">
+  <header class="panel-head">
+    <div>
+      <span class="kicker">{{ editing() ? 'Edit account' : 'New account' }}</span>
+      <h2>{{ editing() ? editing()!.displayName : 'New user' }}</h2>
+    </div>
+    @if (editing()) {
+      <button type="button" class="user-cancel" (click)="cancelEdit()">Cancel</button>
+    }
+  </header>
+  <div class="user-grid">
+    <label>Name <input [value]="name()" (input)="name.set(text($event))" /></label>
+    <label>Username <input [value]="userName()" [disabled]="!!editing()" (input)="userName.set(text($event))" /></label>
+    <label>Email <input [value]="email()" (input)="email.set(text($event))" /></label>
+    <label>Phone <input [value]="phone()" (input)="phone.set(text($event))" /></label>
+    <label>
+      Role
+      <select [value]="role()" [disabled]="editing() !== null && isSelf(editing()!)" (change)="role.set(text($event))">
+        <option value="User">User</option>
+        <option value="Admin">Admin</option>
+      </select>
+    </label>
+    <label>Expiry date <input type="date" [value]="expiresOn()" (input)="expiresOn.set(text($event))" /></label>
+    <label>
+      {{ editing() ? 'New MPIN' : 'MPIN' }}
+      <input type="password" maxlength="4" inputmode="numeric" [value]="pin()" [placeholder]="editing() ? 'Leave blank to keep' : ''" (input)="pin.set(text($event))" />
+    </label>
+    @if (editing()) {
+      <label>
+        MAC address
+        <input [value]="machineId()" placeholder="Not linked" autocomplete="off" (input)="machineId.set(text($event))" />
+      </label>
+    }
+  </div>
+  <div class="user-form-foot">
+    <div class="user-flags">
+      <label class="user-check">
+        <input type="checkbox" [checked]="role() === 'Admin' || allowMany()" [disabled]="role() === 'Admin'" (change)="allowMany.set(checked($event))" />
+        Allow more than one computer
+      </label>
+      <label class="user-check">
+        <input type="checkbox" [checked]="liveTrading()" (change)="liveTrading.set(checked($event))" />
+        Start actual trade in Angel One
+      </label>
+    </div>
+    <button type="button" class="settings-save" [disabled]="busyId() !== null" (click)="submit()">
+      {{ editing() ? 'Save changes' : 'Create user' }}
+    </button>
+  </div>
+</section>
+
+@if (loading()) {
+  <p class="dash-status">Loading users…</p>
+} @else {
+  <section class="dash-panel">
+    <header class="panel-head">
+      <div>
+        <span class="kicker">Accounts</span>
+        <h2>User list</h2>
+      </div>
+      <input class="user-search" type="search" placeholder="Search users" [value]="query()" (input)="search($event)" />
+    </header>
+    @if (filtered().length === 0) {
+      <p class="empty">No users match that search.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="user-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Username</th>
+              <th>Email</th>
+              <th>Phone</th>
+              <th>Role</th>
+              <th>Expiry</th>
+              <th>Computers</th>
+              <th>Trading</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of pageRows(); track row.userId) {
+              <tr [class.is-editing]="editing()?.userId === row.userId">
+                <td>{{ row.displayName }}</td>
+                <td>{{ row.userName }}</td>
+                <td>{{ row.email || '—' }}</td>
+                <td>{{ row.phone || '—' }}</td>
+                <td><span class="role-pill" [class.is-admin]="row.role === 'Admin'">{{ row.role }}</span></td>
+                <td [class.down]="isExpired(row.expiresOn)">{{ expiryLabel(row.expiresOn) }}</td>
+                <td>{{ row.role === 'Admin' || row.allowMultipleDevices ? 'Any computer' : (row.boundMachineId ? 'One computer' : 'Not linked') }}</td>
+                <td><span class="hold-pill" [class.is-sold]="!row.liveTrading">{{ row.liveTrading ? 'Angel One' : 'Paper' }}</span></td>
+                <td>
+                  <span class="hold-pill" [class.is-sold]="!row.isActive">{{ row.isActive ? 'Active' : 'Inactive' }}</span>
+                </td>
+                <td class="user-actions">
+                  <button type="button" (click)="edit(row)">Edit</button>
+                  @if (row.isActive) {
+                    <button type="button" class="is-off" [disabled]="isSelf(row) || busyId() === row.userId" (click)="setActive(row, false)">Deactivate</button>
+                  } @else {
+                    <button type="button" class="is-on" [disabled]="busyId() === row.userId" (click)="setActive(row, true)">Activate</button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <footer class="user-pager">
+        <span>{{ rangeStart() }}–{{ rangeEnd() }} of {{ filtered().length }}</span>
+        <div>
+          <button type="button" [disabled]="safePage() <= 1" (click)="go(safePage() - 1)">Previous</button>
+          @for (number of pages(); track number) {
+            <button type="button" [class.is-current]="number === safePage()" (click)="go(number)">{{ number }}</button>
+          }
+          <button type="button" [disabled]="safePage() >= pageCount()" (click)="go(safePage() + 1)">Next</button>
+        </div>
+      </footer>
+    }
+  </section>
+}

@@ -24,7 +24,8 @@ public class JwtTokenService(IConfiguration configuration)
                 new Claim(JwtRegisteredClaimNames.Sub, user.UserId.ToString()),
                 new Claim(ClaimTypes.NameIdentifier, user.UserId.ToString()),
                 new Claim(ClaimTypes.Name, user.DisplayName),
-                new Claim("username", user.UserName)
+                new Claim("username", user.UserName),
+                new Claim("role", string.IsNullOrWhiteSpace(user.Role) ? "User" : user.Role)
             ],
             expires: DateTime.UtcNow.AddHours(expiresHours),
             signingCredentials: credentials);

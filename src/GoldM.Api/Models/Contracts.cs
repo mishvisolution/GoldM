@@ -1,8 +1,45 @@
 namespace GoldM.Api.Models;
 
-public record LoginRequest(string? Pin);
+public record LoginRequest(string? Pin, string? MachineId, string? Account);
 
-public record UserResponse(int UserId, string DisplayName, string UserName, string? Email, string? Phone);
+public record UserResponse(
+    int UserId,
+    string DisplayName,
+    string UserName,
+    string? Email,
+    string? Phone,
+    string Role,
+    bool AllowMultipleDevices,
+    bool LiveTrading,
+    string? BoundMachineId,
+    bool IsActive,
+    string? ExpiresOn);
+
+public record SaveProfileRequest(string? DisplayName, string? Email, string? Phone, string? Pin);
+
+public record CreateUserRequest(
+    string? DisplayName,
+    string? UserName,
+    string? Email,
+    string? Phone,
+    string? Pin,
+    bool AllowMultipleDevices,
+    bool LiveTrading,
+    string? Role,
+    string? ExpiresOn);
+
+public record UpdateUserRequest(
+    string? DisplayName,
+    string? Email,
+    string? Phone,
+    string? Pin,
+    bool? AllowMultipleDevices,
+    bool? LiveTrading,
+    bool? IsActive,
+    bool ClearMachine,
+    string? Role,
+    string? ExpiresOn,
+    string? MachineId);
 
 public record LoginResponse(string Token, UserResponse User);
 

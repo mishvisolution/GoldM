@@ -23,6 +23,8 @@ public static class DatabaseSeeder
             Phone = null,
             PinHash = hash,
             PinSalt = salt,
+            Role = "Admin",
+            AllowMultipleDevices = true,
             IsActive = true,
             CreatedAt = DateTime.UtcNow
         });

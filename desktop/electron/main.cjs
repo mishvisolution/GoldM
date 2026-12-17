@@ -1,4 +1,5 @@
 const { execFile } = require('child_process');
+const os = require('os');
 const { app, BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron');
 const path = require('path');
 const { clickPhysical, fillPhysical } = require('./click-win.cjs');
@@ -723,6 +724,20 @@ ipcMain.handle('open-strike', (event, payload) => {
   return true;
 });
 
+ipcMain.handle('close-private-windows', () => {
+  for (const win of strikeWindows.values()) {
+    if (!win.isDestroyed()) win.destroy();
+  }
+  strikeWindows.clear();
+  strikeSessions.clear();
+  strikeBusy.clear();
+  for (const name of Object.keys(popups)) {
+    if (popups[name] && !popups[name].isDestroyed()) popups[name].destroy();
+    delete popups[name];
+  }
+  return true;
+});
+
 ipcMain.handle('strike-session', (event) => strikeSessions.get(event.sender.id) || null);
 
 ipcMain.on('publish-strike', (_event, feed) => {
@@ -778,6 +793,21 @@ function toggleMainZoom(win) {
   win.setBounds({ x: area.x, y: area.y, width: area.width, height: area.height });
   return true;
 }
+
+ipcMain.handle('machine-id', () => {
+  const skip = /virtual|vpn|hyper-v|vethernet|wsl|loopback|bluetooth|pseudo|tunnel/i;
+  const preferred = [];
+  const rest = [];
+  for (const [name, entries] of Object.entries(os.networkInterfaces())) {
+    for (const entry of entries || []) {
+      const mac = String(entry.mac || '').toLowerCase();
+      if (entry.internal || !mac || mac === '00:00:00:00:00:00') continue;
+      (skip.test(name) ? rest : preferred).push(mac);
+    }
+  }
+  const chosen = (preferred.length ? preferred : rest).sort()[0] || '';
+  return chosen;
+});
 
 ipcMain.handle('window-zoom', (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);

@@ -1,22 +1,37 @@
 <div class="login-page">
   <div class="login-card">
     <section class="login-left">
-      <span class="bubble bubble-1"></span>
-      <span class="bubble bubble-2"></span>
-      <span class="bubble bubble-3"></span>
-      <span class="bubble bubble-4"></span>
+      <span class="login-watermark" aria-hidden="true">G</span>
       <div class="login-left-content">
-        <p class="welcome-label">Welcome</p>
-        <h2 class="welcome-company">GoldM</h2>
-        <p class="welcome-sub">Keep Chrome on the chart. This window stays above it, reads the price, and logs each candle.</p>
+        <div class="login-brand-row">
+          <span class="login-mark">G</span>
+          <div>
+            <p class="welcome-label">GoldM</p>
+            <p class="login-brand-sub">MCX desk</p>
+          </div>
+        </div>
+        <h2 class="welcome-company">The desk for the session.</h2>
+        <ul class="login-points">
+          <li>MCX option chain</li>
+          <li>Buy and sell on a strike</li>
+          <li>Paper capture and profit</li>
+        </ul>
       </div>
     </section>
 
     <section class="login-right">
-      <h2 class="form-heading">Sign in</h2>
-      <p class="form-sub">Enter the 4-digit PIN for this workstation.</p>
+      <div class="login-form-head">
+        <p class="login-kicker">Welcome back</p>
+        <h2 class="form-heading">Sign in</h2>
+        <p class="form-sub">Username or email, then the 4-digit MPIN.</p>
+      </div>
 
       <form (submit)="$event.preventDefault(); submit()">
+        <label class="login-account">
+          Username or email
+          <input [value]="account()" autocomplete="username" (input)="account.set(text($event))" />
+        </label>
+        <label class="login-pin-label">MPIN</label>
         <div class="pin-row" (paste)="onPaste($event)">
           @for (digit of digits(); track $index) {
             <input
@@ -32,22 +47,21 @@
           }
         </div>
 
-        @if (error()) {
-          <p class="form-error">{{ error() }}</p>
-        }
+        <p class="form-error">{{ error() }}</p>
 
-        <button class="login-submit-btn" type="submit" [disabled]="submitting() || digits().join('').length !== 4">
+        <button class="login-submit-btn" type="submit" [disabled]="submitting() || !canSubmit()">
           {{ submitting() ? 'Signing in…' : 'Sign in' }}
         </button>
       </form>
 
-      <p class="api-note" [class.is-offline]="apiOnline() === false">
+      <p class="api-note" [class.is-offline]="apiOnline() === false" [class.is-ready]="apiOnline() === true">
+        <span class="api-dot"></span>
         @if (apiOnline() === null) {
           Checking the API…
         } @else if (apiOnline()) {
-          API ready at {{ apiBase }}
+          API ready
         } @else {
-          API is not reachable at {{ apiBase }}
+          API is not reachable
         }
       </p>
     </section>

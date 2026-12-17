@@ -1,8 +1,9 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, effect, inject, OnInit, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { errorMessage } from '../../core/api';
+import { AngelService } from '../../core/angel.service';
 import { TrackingService } from '../../core/tracking.service';
 import { TradeSettings } from '../../core/trade-settings';
 import { PositionsPage } from '../positions/positions';
@@ -14,8 +15,9 @@ import { PositionsPage } from '../positions/positions';
   templateUrl: './shell.html'
 })
 export class ShellPage implements OnInit {
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly angel = inject(AngelService);
   readonly tracking = inject(TrackingService);
   readonly trade = inject(TradeSettings);
   readonly loadError = signal<string | null>(null);
@@ -24,6 +26,33 @@ export class ShellPage implements OnInit {
   readonly marketActive = signal(this.router.url.startsWith('/angel'));
   readonly positionsOpen = signal(false);
   readonly fullWidth = signal(true);
+  readonly angelCode = signal('');
+  readonly angelKey = signal('');
+  readonly angelPin = signal('');
+  readonly angelNote = signal('');
+  readonly accountName = signal('');
+  readonly accountEmail = signal('');
+  readonly accountPhone = signal('');
+  readonly accountPin = signal('');
+  readonly accountPinAgain = signal('');
+  readonly accountNote = signal('');
+  readonly accountError = signal<string | null>(null);
+  readonly settingsTab = signal<'angel' | 'account' | 'trade'>('angel');
+  private seenUser: number | null | undefined = undefined;
+
+  constructor() {
+    effect(() => {
+      const id = this.auth.user()?.userId ?? null;
+      if (id === this.seenUser) return;
+      this.seenUser = id;
+      this.pullAngel();
+      this.pullAccount();
+      this.angelNote.set('');
+      this.accountNote.set('');
+      this.accountError.set(null);
+      this.positionsOpen.set(false);
+    });
+  }
 
   ngOnInit(): void {
     this.router.events.pipe(filter((event) => event instanceof NavigationEnd)).subscribe(() => {
@@ -42,6 +71,12 @@ export class ShellPage implements OnInit {
     void this.tracking.loadRegions().catch((error) => {
       this.loadError.set(errorMessage(error, 'Saved screen areas could not be loaded.'));
     });
+    void this.auth.refresh().then(() => this.pullAccount()).catch(() => this.pullAccount());
+    this.pullAngel();
+  }
+
+  isAdmin(): boolean {
+    return this.auth.user()?.role === 'Admin';
   }
 
   showPositions(): boolean {
@@ -58,6 +93,55 @@ export class ShellPage implements OnInit {
 
   private hidesSettings(url: string): boolean {
     return url.startsWith('/angel') || url.startsWith('/positions');
+  }
+
+  saveAngel(): void {
+    this.angel.remember(this.angelCode(), this.angelKey());
+    this.angel.rememberPin(this.angelPin());
+    this.angelNote.set('Angel One details saved for this account.');
+  }
+
+  async saveAccount(): Promise<void> {
+    this.accountError.set(null);
+    this.accountNote.set('');
+    const pin = this.accountPin().trim();
+    if (pin || this.accountPinAgain().trim()) {
+      if (pin.length !== 4 || pin !== this.accountPinAgain().trim()) {
+        this.accountError.set('Enter the same 4-digit MPIN in both boxes.');
+        return;
+      }
+    }
+    try {
+      await this.auth.saveProfile({
+        displayName: this.accountName(),
+        email: this.accountEmail(),
+        phone: this.accountPhone(),
+        pin
+      });
+      this.accountPin.set('');
+      this.accountPinAgain.set('');
+      this.accountNote.set('Account saved.');
+      this.pullAccount();
+    } catch (error) {
+      this.accountError.set(errorMessage(error, 'The account could not be saved.'));
+    }
+  }
+
+  private pullAngel(): void {
+    this.angelCode.set(this.angel.clientCode());
+    this.angelKey.set(this.angel.apiKey());
+    this.angelPin.set(this.angel.brokerPin());
+  }
+
+  textFrom(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+
+  private pullAccount(): void {
+    const user = this.auth.user();
+    this.accountName.set(user?.displayName ?? '');
+    this.accountEmail.set(user?.email ?? '');
+    this.accountPhone.set(user?.phone ?? '');
   }
 
   setLotSize(event: Event): void {
@@ -132,6 +216,8 @@ export class ShellPage implements OnInit {
 
   signOut(): void {
     this.tracking.stop();
+    this.angel.disconnect();
+    void window.goldm?.closePrivateWindows?.();
     this.auth.signOut();
     void this.router.navigate(['/login']);
   }

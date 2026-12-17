@@ -1,6 +1,8 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { effect, inject, Injectable, computed, signal } from '@angular/core';
+import { SessionStore } from './session.store';
+import { readUserItem, writeUserItem } from './user-store';
 
-const STORAGE_KEY = 'goldm_trade_settings';
+const STORAGE_NAME = 'trade_settings';
 
 interface StoredTradeSettings {
   availableBalance: number;
@@ -20,12 +22,30 @@ export class TradeSettings {
   readonly lossPercent = signal(2.5);
   readonly marginRequired = signal(0);
   readonly maxLot = computed(() => lotFromMargin(this.availableBalance(), this.marginRequired(), this.minLot()));
+  private owner: number | null = null;
+  private hydrating = true;
 
   constructor() {
-    this.applyStored(readStored());
+    const session = inject(SessionStore);
+    effect(() => {
+      const id = session.user()?.userId ?? null;
+      if (!this.hydrating && id === this.owner) return;
+      this.owner = id;
+      this.hydrating = true;
+      this.availableBalance.set(0);
+      this.minLot.set(0.01);
+      this.lotSize.set(1);
+      this.profitPercent.set(2.5);
+      this.lossPercent.set(2.5);
+      this.marginRequired.set(0);
+      this.applyStored(readStored(id));
+      this.hydrating = false;
+    });
     window.addEventListener('storage', (event) => {
-      if (event.key !== STORAGE_KEY) return;
-      this.applyStored(readStored());
+      if (event.key !== `goldm_u_${this.owner ?? 0}_${STORAGE_NAME}`) return;
+      this.hydrating = true;
+      this.applyStored(readStored(this.owner));
+      this.hydrating = false;
     });
   }
 
@@ -78,7 +98,8 @@ export class TradeSettings {
       profitPercent: this.profitPercent(),
       lossPercent: this.lossPercent()
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    if (this.hydrating) return;
+    writeUserItem(this.owner, STORAGE_NAME, JSON.stringify(payload));
   }
 }
 
@@ -100,9 +121,9 @@ function clean(value: number): number {
   return value;
 }
 
-function readStored(): StoredTradeSettings | null {
+function readStored(userId: number | null): StoredTradeSettings | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = readUserItem(userId, STORAGE_NAME);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredTradeSettings>;
     return {

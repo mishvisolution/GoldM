@@ -16,6 +16,7 @@ export class DashboardPage implements OnInit {
   private readonly auth = inject(AuthService);
 
   readonly displayName = computed(() => this.auth.user()?.displayName || 'there');
+  readonly today = new Date();
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
   readonly days = computed(() => groupByDay(this.tracking.lotTrades()));

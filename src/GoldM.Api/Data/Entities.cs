@@ -9,7 +9,12 @@ public class AppUser
     public string? Phone { get; set; }
     public string PinHash { get; set; } = "";
     public string PinSalt { get; set; } = "";
+    public string Role { get; set; } = "User";
+    public bool AllowMultipleDevices { get; set; }
+    public bool LiveTrading { get; set; }
+    public string? BoundMachineId { get; set; }
     public bool IsActive { get; set; }
+    public DateTime? ExpiresOn { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 

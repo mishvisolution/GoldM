@@ -4,6 +4,12 @@ export interface UserProfile {
   userName: string;
   email: string | null;
   phone: string | null;
+  role: string;
+  allowMultipleDevices: boolean;
+  liveTrading: boolean;
+  boundMachineId: string | null;
+  isActive: boolean;
+  expiresOn: string | null;
 }
 
 export interface LoginResponse {
@@ -167,6 +173,8 @@ export interface GoldmBridge {
   zoomWindow(): Promise<boolean>;
   dragWindow(dx: number, dy: number): void;
   endDrag(): void;
+  machineId(): Promise<string>;
+  closePrivateWindows(): Promise<boolean>;
 }
 
 declare global {

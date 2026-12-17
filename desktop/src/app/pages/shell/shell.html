@@ -22,6 +22,12 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h8M8 12h8M8 17h5"/><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
         Report
       </a>
+      @if (isAdmin()) {
+        <a routerLink="/users" routerLinkActive="is-active">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1"/><circle cx="9.5" cy="7.5" r="3"/><path d="M19 8v6M16 11h6"/></svg>
+          Users
+        </a>
+      }
       <a routerLink="/angel" routerLinkActive="is-active">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 6.6H21l-5.5 4 2.1 6.4L12 16.8 6.4 20l2.1-6.4L3 9.6h6.8z"/></svg>
         Market
@@ -64,22 +70,83 @@
 
     <aside class="settings" [class.is-off]="angelActive()">
       <span class="kicker">Settings</span>
-      <h2>Trade</h2>
-      <div class="settings-fields">
-        <label>
-          Lot size
-          <input type="number" min="0" step="1" [value]="trade.lotSize()" (input)="setLotSize($event)" />
-        </label>
-        <label>
-          Profit %
-          <input type="number" min="0" step="0.1" [value]="trade.profitPercent()" (input)="setProfit($event)" />
-        </label>
-        <label>
-          Loss %
-          <input type="number" min="0" step="0.1" [value]="trade.lossPercent()" (input)="setLoss($event)" />
-        </label>
+      <div class="settings-tabs" role="tablist">
+        <button type="button" role="tab" [class.is-on]="settingsTab() === 'angel'" (click)="settingsTab.set('angel')">Angel</button>
+        <button type="button" role="tab" [class.is-on]="settingsTab() === 'account'" (click)="settingsTab.set('account')">Account</button>
+        <button type="button" role="tab" [class.is-on]="settingsTab() === 'trade'" (click)="settingsTab.set('trade')">Trade</button>
       </div>
 
+      @if (settingsTab() === 'angel') {
+        <section class="settings-panel">
+          <h2>Angel One</h2>
+          <p class="settings-note">Saved on this computer for {{ auth.user()?.displayName || 'this account' }} only.</p>
+          <div class="settings-stack">
+            <label>
+              Client code
+              <input [value]="angelCode()" (input)="angelCode.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <label>
+              API key
+              <input [value]="angelKey()" (input)="angelKey.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <label>
+              PIN
+              <input type="password" [value]="angelPin()" (input)="angelPin.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <button type="button" class="settings-save" (click)="saveAngel()">Save Angel</button>
+            @if (angelNote()) { <p class="settings-ok">{{ angelNote() }}</p> }
+          </div>
+        </section>
+      } @else if (settingsTab() === 'account') {
+        <section class="settings-panel">
+          <h2>Account</h2>
+          <p class="settings-note">Name, contact, and the MPIN for this sign-in.</p>
+          <div class="settings-stack">
+            <label>
+              Name
+              <input [value]="accountName()" (input)="accountName.set(textFrom($event))" />
+            </label>
+            <label>
+              Email
+              <input [value]="accountEmail()" (input)="accountEmail.set(textFrom($event))" />
+            </label>
+            <label>
+              Phone
+              <input [value]="accountPhone()" (input)="accountPhone.set(textFrom($event))" />
+            </label>
+            <label>
+              New MPIN
+              <input type="password" maxlength="4" inputmode="numeric" [value]="accountPin()" (input)="accountPin.set(textFrom($event))" placeholder="Leave blank to keep" />
+            </label>
+            <label>
+              Confirm MPIN
+              <input type="password" maxlength="4" inputmode="numeric" [value]="accountPinAgain()" (input)="accountPinAgain.set(textFrom($event))" />
+            </label>
+            <button type="button" class="settings-save" (click)="saveAccount()">Save account</button>
+            @if (accountError()) { <p class="form-error">{{ accountError() }}</p> }
+            @if (accountNote()) { <p class="settings-ok">{{ accountNote() }}</p> }
+          </div>
+        </section>
+      } @else {
+        <section class="settings-panel">
+          <h2>Trade</h2>
+          <p class="settings-note">Lot size and the profit or loss targets for this account.</p>
+          <div class="settings-stack">
+            <label>
+              Lot size
+              <input type="number" min="0" step="1" [value]="trade.lotSize()" (input)="setLotSize($event)" />
+            </label>
+            <label>
+              Profit %
+              <input type="number" min="0" step="0.1" [value]="trade.profitPercent()" (input)="setProfit($event)" />
+            </label>
+            <label>
+              Loss %
+              <input type="number" min="0" step="0.1" [value]="trade.lossPercent()" (input)="setLoss($event)" />
+            </label>
+          </div>
+        </section>
+      }
     </aside>
   </div>
 </div>

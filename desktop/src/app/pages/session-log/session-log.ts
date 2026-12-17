@@ -1,6 +1,7 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { TradeSettings } from '../../core/trade-settings';
+import { currentUserId, readUserItem } from '../../core/user-store';
 
 interface SessionRound {
   capturedAt: string;
@@ -96,7 +97,7 @@ export class SessionLogPage implements OnInit, OnDestroy {
 
   private load(): void {
     try {
-      const raw = localStorage.getItem('goldm_session');
+      const raw = readUserItem(currentUserId(), 'session');
       const parsed = raw ? JSON.parse(raw) as { rounds?: SessionRound[]; plan?: SessionPlan } : null;
       const rounds = Array.isArray(parsed?.rounds) ? parsed.rounds : [];
       this.rounds.set(rounds);
@@ -121,7 +122,7 @@ function numberFrom(event: Event): number {
 
 function lotCenters(): { x: number; y: number }[] {
   try {
-    const raw = localStorage.getItem('goldm_extra_regions');
+    const raw = readUserItem(currentUserId(), 'extra_regions');
     if (!raw) return [];
     const parsed = JSON.parse(raw) as {
       buyLot?: { x: number; y: number; width: number; height: number };

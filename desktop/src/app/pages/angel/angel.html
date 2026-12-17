@@ -174,7 +174,11 @@
                 <strong [class.up]="board.view.realized > 0" [class.down]="board.view.realized < 0">{{ board.view.realized | number:'1.2-2' }}</strong>
               </div>
               <p>{{ board.trading ? board.view.note : 'Trading is stopped for this strike.' }}</p>
-              <p class="paper-note">Paper only. This uses the Capture rules and does not send an order.</p>
+              @if (liveTrading()) {
+                <p class="paper-note is-live">Live. Start trading sends buy and sell market orders to Angel One.</p>
+              } @else {
+                <p class="paper-note">Paper only. This uses the Capture rules and does not send an order.</p>
+              }
               @if (boardRounds(board).length === 0) {
                 <p class="empty">No lot yet.</p>
               } @else {

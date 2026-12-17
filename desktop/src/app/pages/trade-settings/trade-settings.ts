@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { TradeSettings } from '../../core/trade-settings';
+import { currentUserId, readUserItem } from '../../core/user-store';
 
 @Component({
   selector: 'app-trade-settings',
@@ -42,7 +43,7 @@ function numberFrom(event: Event): number {
 
 function lotCenters(): { x: number; y: number }[] {
   try {
-    const raw = localStorage.getItem('goldm_extra_regions');
+    const raw = readUserItem(currentUserId(), 'extra_regions');
     if (!raw) return [];
     const parsed = JSON.parse(raw) as {
       buyLot?: { x: number; y: number; width: number; height: number };

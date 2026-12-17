@@ -1,6 +1,6 @@
 import { Component, ElementRef, inject, OnInit, QueryList, signal, ViewChildren } from '@angular/core';
 import { Router } from '@angular/router';
-import { API_BASE, errorMessage } from '../../core/api';
+import { errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { MarketService } from '../../core/market.service';
 import { SessionStore } from '../../core/session.store';
@@ -17,6 +17,7 @@ export class LoginPage implements OnInit {
 
   @ViewChildren('pinBox') private pinBoxes!: QueryList<ElementRef<HTMLInputElement>>;
 
+  readonly account = signal('');
   readonly digits = signal(['', '', '', '']);
   readonly submitting = signal(false);
   readonly error = signal<string | null>(null);
@@ -47,7 +48,7 @@ export class LoginPage implements OnInit {
     if (value && index < 3) {
       this.pinBoxes.get(index + 1)?.nativeElement.focus();
     }
-    if (next.every((digit) => digit.length === 1)) {
+    if (next.every((digit) => digit.length === 1) && this.canSubmit()) {
       void this.submit();
     }
   }
@@ -68,13 +69,21 @@ export class LoginPage implements OnInit {
     this.fill(text);
   }
 
+  canSubmit(): boolean {
+    return this.account().trim().length >= 2 && this.digits().join('').length === 4;
+  }
+
+  text(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+
   async submit(): Promise<void> {
     const pin = this.digits().join('');
-    if (pin.length !== 4 || this.submitting()) return;
+    if (!this.canSubmit() || this.submitting()) return;
     this.submitting.set(true);
     this.error.set(null);
     try {
-      await this.auth.signIn(pin);
+      await this.auth.signIn(this.account().trim(), pin);
       await this.router.navigate(['/dashboard']);
     } catch (error) {
       this.error.set(errorMessage(error, 'Sign in failed.'));
@@ -94,8 +103,6 @@ export class LoginPage implements OnInit {
     this.digits.set(next);
     const focusAt = Math.min(digits.length, 3);
     queueMicrotask(() => this.pinBoxes.get(focusAt)?.nativeElement.focus());
-    if (digits.length === 4) void this.submit();
+    if (digits.length === 4 && this.canSubmit()) void this.submit();
   }
-
-  protected readonly apiBase = API_BASE;
 }

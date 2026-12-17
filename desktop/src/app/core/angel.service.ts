@@ -1,5 +1,7 @@
-import { Injectable, signal } from '@angular/core';
+import { effect, inject, Injectable, signal } from '@angular/core';
 import { GoldMiniContract } from './models';
+import { SessionStore } from './session.store';
+import { canUseLegacy } from './user-store';
 
 const CLIENT_KEY = 'goldm_angel_client';
 const API_KEY = 'goldm_angel_key';
@@ -74,8 +76,11 @@ export class AngelService {
   readonly books = signal<Record<string, DepthQuote>>({});
   readonly orderNote = signal<string | null>(null);
   readonly balance = signal<number | null>(null);
-  readonly clientCode = signal(localStorage.getItem(CLIENT_KEY) ?? '');
-  readonly apiKey = signal(localStorage.getItem(API_KEY) ?? '');
+  private readonly sessionStore = inject(SessionStore);
+  readonly clientCode = signal('');
+  readonly apiKey = signal('');
+  readonly brokerPin = signal('');
+  private profileUser: number | null = null;
 
   private session: AngelSession | null = null;
   private socket: WebSocket | null = null;
@@ -90,15 +95,61 @@ export class AngelService {
   private quoteChain: Promise<void> = Promise.resolve();
   private readonly tickAt = new Map<string, number>();
 
+  constructor() {
+    this.loadFor(this.sessionStore.user()?.userId ?? null);
+    effect(() => this.loadFor(this.sessionStore.user()?.userId ?? null));
+  }
+
   remember(clientCode: string, apiKey: string): void {
     this.clientCode.set(clientCode.trim());
     this.apiKey.set(apiKey.trim());
-    localStorage.setItem(CLIENT_KEY, this.clientCode());
-    localStorage.setItem(API_KEY, this.apiKey());
+    this.persist();
+  }
+
+  rememberPin(pin: string): void {
+    this.brokerPin.set(pin.trim());
+    this.persist();
+  }
+
+  private loadFor(userId: number | null): void {
+    if (userId === this.profileUser) return;
+    if (this.profileUser != null || this.session) this.disconnect();
+    this.profileUser = userId;
+    this.orderNote.set(null);
+    if (userId == null) {
+      this.clientCode.set('');
+      this.apiKey.set('');
+      this.brokerPin.set('');
+      return;
+    }
+    const key = angelKey(userId);
+    let stored = readAngel(localStorage.getItem(key));
+    if (!stored.clientCode && !stored.apiKey && !stored.pin && canUseLegacy(userId)) {
+      stored = {
+        clientCode: localStorage.getItem(CLIENT_KEY) ?? '',
+        apiKey: localStorage.getItem(API_KEY) ?? '',
+        pin: ''
+      };
+      if (stored.clientCode || stored.apiKey) localStorage.setItem(key, JSON.stringify(stored));
+    }
+    this.clientCode.set(stored.clientCode);
+    this.apiKey.set(stored.apiKey);
+    this.brokerPin.set(stored.pin);
+  }
+
+  private persist(): void {
+    const userId = this.profileUser;
+    if (userId == null) return;
+    localStorage.setItem(angelKey(userId), JSON.stringify({
+      clientCode: this.clientCode(),
+      apiKey: this.apiKey(),
+      pin: this.brokerPin()
+    }));
   }
 
   async connect(clientCode: string, apiKey: string, pin: string, totp: string): Promise<void> {
     this.remember(clientCode, apiKey);
+    this.rememberPin(pin);
     this.status.set('Connecting');
     const body = await angelFetch<LoginBody>(LOGIN_URL, {
       method: 'POST',
@@ -217,8 +268,10 @@ export class AngelService {
     this.prices.set({});
     this.books.set({});
     this.tickAt.clear();
+    this.tokens = [];
     this.depthTokens = [];
     this.balance.set(null);
+    this.orderNote.set(null);
     this.closeSocket();
   }
 
@@ -271,13 +324,18 @@ export class AngelService {
   }
 
   async placeOrder(contract: GoldMiniContract, side: 'BUY' | 'SELL', lots: number): Promise<void> {
-    const session = this.session;
-    if (!session) throw new Error('Connect to Angel One first.');
     const quantity = Math.max(1, Math.round(lots)) * Math.max(1, contract.lotSize);
     const confirmed = window.confirm(
       `${side} ${contract.symbol} as a market order, ${Math.max(1, Math.round(lots))} lot (${quantity} units)? This is sent to Angel One.`
     );
     if (!confirmed) return;
+    await this.sendOrder(contract, side, lots);
+  }
+
+  async sendOrder(contract: GoldMiniContract, side: 'BUY' | 'SELL', lots: number): Promise<void> {
+    const session = this.session;
+    if (!session) throw new Error('Connect to Angel One first.');
+    const quantity = Math.max(1, Math.round(lots)) * Math.max(1, contract.lotSize);
     this.orderNote.set(null);
     const body = await angelFetch<OrderBody>(ORDER_URL, {
       method: 'POST',
@@ -479,6 +537,24 @@ export class AngelService {
     this.depthSubscribed = [];
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
     this.live.set(false);
+  }
+}
+
+function angelKey(userId: number): string {
+  return `goldm_angel_user_${userId}`;
+}
+
+function readAngel(raw: string | null): { clientCode: string; apiKey: string; pin: string } {
+  if (!raw) return { clientCode: '', apiKey: '', pin: '' };
+  try {
+    const parsed = JSON.parse(raw) as { clientCode?: string; apiKey?: string; pin?: string };
+    return {
+      clientCode: parsed.clientCode ?? '',
+      apiKey: parsed.apiKey ?? '',
+      pin: parsed.pin ?? ''
+    };
+  } catch {
+    return { clientCode: '', apiKey: '', pin: '' };
   }
 }
 

@@ -41,5 +41,7 @@ contextBridge.exposeInMainWorld('goldm', {
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   zoomWindow: () => ipcRenderer.invoke('window-zoom'),
   dragWindow: (dx, dy) => ipcRenderer.send('window-drag-to', dx, dy),
-  endDrag: () => ipcRenderer.send('window-drag-end')
+  endDrag: () => ipcRenderer.send('window-drag-end'),
+  machineId: () => ipcRenderer.invoke('machine-id'),
+  closePrivateWindows: () => ipcRenderer.invoke('close-private-windows')
 });

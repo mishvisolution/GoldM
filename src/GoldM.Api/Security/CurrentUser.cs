@@ -11,4 +11,7 @@ public static class CurrentUser
             ?? principal.FindFirstValue(JwtRegisteredClaimNames.Sub);
         return int.TryParse(value, out userId);
     }
+
+    public static bool IsAdmin(ClaimsPrincipal principal) =>
+        string.Equals(principal.FindFirstValue("role"), "Admin", StringComparison.OrdinalIgnoreCase);
 }

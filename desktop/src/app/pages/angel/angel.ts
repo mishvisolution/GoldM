@@ -3,6 +3,8 @@ import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, sig
 import { ActivatedRoute } from '@angular/router';
 import { AngelService, PriceBar } from '../../core/angel.service';
 import { errorMessage } from '../../core/api';
+import { AuthService } from '../../core/auth.service';
+import { currentUserId, readUserItem, writeUserItem } from '../../core/user-store';
 import { decideLot, emptyPlan, LotPlan } from '../../core/lot-plan';
 import { MarketService } from '../../core/market.service';
 import { Commodity, GoldMiniContract } from '../../core/models';
@@ -42,6 +44,7 @@ interface StrikeBoard {
 })
 export class AngelPage implements OnInit, OnDestroy {
   private readonly market = inject(MarketService);
+  private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   readonly angel = inject(AngelService);
   readonly trade = inject(TradeSettings);
@@ -62,12 +65,13 @@ export class AngelPage implements OnInit, OnDestroy {
   readonly totp = signal('');
   readonly strikeFilter = signal('');
   readonly commodities = signal<Commodity[]>([]);
-  readonly commodity = signal(localStorage.getItem(COMMODITY_KEY) || 'GOLDM');
+  readonly commodity = signal(readUserItem(currentUserId(), 'commodity') || 'GOLDM');
   readonly boards = signal<StrikeBoard[]>([]);
   readonly visibleRows = computed(() => filterStrikes(this.rows(), this.strikeFilter()));
   readonly atm = computed(() => nearestStrike(this.rows(), this.angel.prices()[this.future()?.token ?? '']));
 
   private options: GoldMiniContract[] = [];
+  private readonly sending = new Set<string>();
 
   constructor() {
     effect(() => this.followBoards());
@@ -90,6 +94,8 @@ export class AngelPage implements OnInit, OnDestroy {
     this.feedStop = window.goldm?.onStrikeRefresh(() => {
       window.goldm?.publishStrike({ prices: this.angel.prices(), books: this.angel.books() });
     });
+    this.pin.set(this.angel.brokerPin());
+    void this.auth.refresh();
     void this.loadChain();
     if (this.angel.connected()) this.angel.resume();
   }
@@ -111,7 +117,7 @@ export class AngelPage implements OnInit, OnDestroy {
         ? this.commodity()
         : list.find((item) => item.code === 'GOLDM')?.code ?? list[0]?.code ?? 'GOLDM';
       this.commodity.set(selected);
-      localStorage.setItem(COMMODITY_KEY, selected);
+      writeUserItem(currentUserId(), 'commodity', selected);
       const chain = await this.market.chain(selected);
       if (ticket !== this.chainTicket) return;
       this.future.set(chain.future);
@@ -141,7 +147,7 @@ export class AngelPage implements OnInit, OnDestroy {
     const code = (event.target as HTMLSelectElement).value;
     if (!code || code === this.commodity()) return;
     this.commodity.set(code);
-    localStorage.setItem(COMMODITY_KEY, code);
+    writeUserItem(currentUserId(), 'commodity', code);
     this.expiry.set('');
     this.strikeFilter.set('');
     this.boards.set([]);
@@ -226,7 +232,26 @@ export class AngelPage implements OnInit, OnDestroy {
     this.patch(board.key, { chart });
   }
 
+  liveTrading(): boolean {
+    return this.auth.user()?.liveTrading === true;
+  }
+
   startTrading(board: StrikeBoard): void {
+    if (this.liveTrading()) {
+      if (!this.angel.connected()) {
+        this.error.set('Connect to Angel One before starting an actual trade.');
+        return;
+      }
+      const lots = Math.max(0, Math.round(this.trade.lotSize()));
+      if (!(lots > 0)) {
+        this.error.set('Set a lot size before starting an actual trade.');
+        return;
+      }
+      const contract = this.contractOf(board);
+      const name = contract?.symbol ?? `${board.side} ${board.strike}`;
+      const confirmed = window.confirm(`Start actual trades on ${name}? Each buy and sell is a market order sent to Angel One, ${lots} lot.`);
+      if (!confirmed) return;
+    }
     this.patch(board.key, {
       trading: true,
       plan: emptyPlan(),
@@ -405,9 +430,10 @@ export class AngelPage implements OnInit, OnDestroy {
     if (!this.popup()) window.goldm?.publishStrike({ prices, books });
     const profitPercent = this.trade.profitPercent();
     const lossPercent = this.trade.lossPercent();
+    const live = this.liveTrading();
     let changed = false;
     const next = this.boards().map((board) => {
-      if (!board.trading) return board;
+      if (!board.trading || this.sending.has(board.key)) return board;
       const contract = this.contractOf(board);
       const buy = contract ? books[contract.token]?.buy ?? null : null;
       const sell = contract ? books[contract.token]?.sell ?? null : null;
@@ -417,8 +443,26 @@ export class AngelPage implements OnInit, OnDestroy {
         return { ...board, view: { scenario: 'S0', note: 'S0. Waiting for a normal Buy and Sell quote.', realized: board.plan.realized } };
       }
       if (buy === board.seenBuy && sell === board.seenSell && profitPercent === board.seenProfit && lossPercent === board.seenLoss) return board;
+      const lots = live ? Math.max(0, Math.round(this.trade.lotSize())) : 1;
+      const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent);
+      if (live && (decision.action === 'buy' || decision.action === 'sell')) {
+        if (!contract) {
+          changed = true;
+          return { ...board, view: { scenario: 'S0', note: 'S0. This strike has no contract to trade.', realized: board.plan.realized } };
+        }
+        this.sending.add(board.key);
+        void this.angel.sendOrder(contract, decision.action === 'buy' ? 'BUY' : 'SELL', decision.lots)
+          .then(() => {
+            this.boards.update((list) => list.map((item) =>
+              item.key === board.key ? stepBoard(item, buy, sell, profitPercent, lossPercent, lots) : item
+            ));
+          })
+          .catch((error) => this.error.set(error instanceof Error ? error.message : 'The Angel One order could not be sent.'))
+          .finally(() => this.sending.delete(board.key));
+        return board;
+      }
       changed = true;
-      return stepBoard(board, buy, sell, profitPercent, lossPercent);
+      return stepBoard(board, buy, sell, profitPercent, lossPercent, lots);
     });
     if (changed) this.boards.set(next);
   }
@@ -437,8 +481,6 @@ export class AngelPage implements OnInit, OnDestroy {
       .filter((token): token is string => !!token);
   }
 }
-
-const COMMODITY_KEY = 'goldm_commodity';
 
 function emptyBoard(key: string, strike: number, side: 'CE' | 'PE'): StrikeBoard {
   return {
@@ -460,8 +502,8 @@ function emptyBoard(key: string, strike: number, side: 'CE' | 'PE'): StrikeBoard
   };
 }
 
-function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number): StrikeBoard {
-  const decision = decideLot(board.plan, buy, sell, 1, profitPercent, lossPercent);
+function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1): StrikeBoard {
+  const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent);
   const entry = board.plan.open?.price ?? null;
   let rounds = board.rounds;
   const at = new Date().toISOString();

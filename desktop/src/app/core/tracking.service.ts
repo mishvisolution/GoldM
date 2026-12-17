@@ -1,10 +1,12 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { effect, Injectable, inject, signal } from '@angular/core';
 import { errorMessage } from './api';
 import { MarketService } from './market.service';
 import { Candle, CaptureRegion, LotTrade, PriceTick, RegionRect } from './models';
 import { analyzeChart, readPrice } from './screen-reader';
 import { decideLot, emptyPlan, LotPlan } from './lot-plan';
+import { SessionStore } from './session.store';
 import { TradeSettings } from './trade-settings';
+import { readUserItem, writeUserItem } from './user-store';
 
 type Direction = Candle['direction'];
 
@@ -38,10 +40,10 @@ export class TrackingService {
   readonly buyRegion = signal<RegionRect | null>(null);
   readonly sellRegion = signal<RegionRect | null>(null);
   readonly chartRegion = signal<RegionRect | null>(null);
-  readonly buyLotRegion = signal<RegionRect | null>(readExtraRegion('buyLot'));
-  readonly placeBuyRegion = signal<RegionRect | null>(readExtraRegion('placeBuy'));
-  readonly sellLotRegion = signal<RegionRect | null>(readExtraRegion('sellLot'));
-  readonly placeSellRegion = signal<RegionRect | null>(readExtraRegion('placeSell'));
+  readonly buyLotRegion = signal<RegionRect | null>(null);
+  readonly placeBuyRegion = signal<RegionRect | null>(null);
+  readonly sellLotRegion = signal<RegionRect | null>(null);
+  readonly placeSellRegion = signal<RegionRect | null>(null);
   readonly running = signal(false);
   readonly price = signal<number | null>(null);
   readonly buyPrice = signal<number | null>(null);
@@ -55,7 +57,9 @@ export class TrackingService {
   readonly buyPreview = signal<string | null>(null);
   readonly sellPreview = signal<string | null>(null);
   readonly chartPreview = signal<string | null>(null);
-  readonly candleSeconds = signal(readNumber('goldm_candle_seconds', 60));
+  readonly candleSeconds = signal(60);
+  private accountId: number | null = null;
+  private deskReady = false;
   readonly ticksToday = signal(0);
   readonly candlesToday = signal(0);
   readonly lotTrades = signal<LotTrade[]>([]);
@@ -64,8 +68,24 @@ export class TrackingService {
   readonly planNote = signal('Watching for a dip before buying a lot.');
   private plan: LotPlan = emptyPlan();
 
+  constructor() {
+    const session = inject(SessionStore);
+    effect(() => {
+      const id = session.user()?.userId ?? null;
+      if (this.deskReady && id === this.accountId) return;
+      this.deskReady = true;
+      this.accountId = id;
+      this.halt();
+      this.bucket = null;
+      this.clearDesk();
+      this.loadDesk(id);
+    });
+  }
+
   async loadRegions(): Promise<void> {
+    const owner = this.accountId;
     const regions = await this.market.regions();
+    if (owner !== this.accountId) return;
     for (const region of regions) this.applyRegion(region);
   }
 
@@ -91,7 +111,7 @@ export class TrackingService {
   }
 
   persistClickRegions(): void {
-    localStorage.setItem('goldm_extra_regions', JSON.stringify({
+    writeUserItem(this.accountId, 'extra_regions', JSON.stringify({
       buyLot: this.buyLotRegion(),
       placeBuy: this.placeBuyRegion(),
       sellLot: this.sellLotRegion(),
@@ -102,16 +122,18 @@ export class TrackingService {
   setCandleSeconds(value: number): void {
     const next = Math.min(3600, Math.max(5, Math.round(value)));
     this.candleSeconds.set(next);
-    localStorage.setItem('goldm_candle_seconds', String(next));
+    writeUserItem(this.accountId, 'candle_seconds', String(next));
   }
 
   async refreshHistory(): Promise<void> {
+    const owner = this.accountId;
     const [summary, candles, ticks, lotTrades] = await Promise.all([
       this.market.summary(),
       this.market.candles(),
       this.market.ticks(),
       this.market.lotTrades()
     ]);
+    if (owner !== this.accountId) return;
     this.candles.set(candles);
     this.ticks.set(ticks);
     this.lotTrades.set(lotTrades);
@@ -160,13 +182,62 @@ export class TrackingService {
   }
 
   stop(): void {
+    this.halt();
+    if (this.bucket) void this.publishCandle(this.bucket);
+  }
+
+  private halt(): void {
     if (this.timer != null) {
       window.clearInterval(this.timer);
       this.timer = null;
     }
     this.running.set(false);
-    if (this.bucket) void this.publishCandle(this.bucket);
     this.status.set('Idle');
+  }
+
+  private clearDesk(): void {
+    this.buyRegion.set(null);
+    this.sellRegion.set(null);
+    this.chartRegion.set(null);
+    this.buyLotRegion.set(null);
+    this.placeBuyRegion.set(null);
+    this.sellLotRegion.set(null);
+    this.placeSellRegion.set(null);
+    this.price.set(null);
+    this.buyPrice.set(null);
+    this.sellPrice.set(null);
+    this.direction.set('Unknown');
+    this.error.set(null);
+    this.candles.set([]);
+    this.ticks.set([]);
+    this.liveCandle.set(null);
+    this.buyPreview.set(null);
+    this.sellPreview.set(null);
+    this.chartPreview.set(null);
+    this.ticksToday.set(0);
+    this.candlesToday.set(0);
+    this.lotTrades.set([]);
+    this.sessionStartedAt.set(null);
+    this.plan = emptyPlan();
+    this.planBadge.set('Watch');
+    this.planNote.set('Watching for a dip before buying a lot.');
+    this.lastSavedPrice = null;
+    this.lastLoggedBuy = null;
+    this.lastLoggedSell = null;
+    this.suspectPrice = null;
+    this.pendingBuy = null;
+    this.pendingSell = null;
+    this.lastMarkedSell = null;
+  }
+
+  private loadDesk(userId: number | null): void {
+    const raw = readUserItem(userId, 'extra_regions');
+    this.buyLotRegion.set(readExtraRegion(raw, 'buyLot'));
+    this.placeBuyRegion.set(readExtraRegion(raw, 'placeBuy'));
+    this.sellLotRegion.set(readExtraRegion(raw, 'sellLot'));
+    this.placeSellRegion.set(readExtraRegion(raw, 'placeSell'));
+    const seconds = Number(readUserItem(userId, 'candle_seconds'));
+    this.candleSeconds.set(Number.isFinite(seconds) && seconds >= 5 ? Math.min(3600, seconds) : 60);
   }
 
   private async sample(): Promise<void> {
@@ -260,12 +331,14 @@ export class TrackingService {
   }
 
   private async logTick(at: number, price: number, rawText: string, direction: Direction): Promise<void> {
+    const owner = this.accountId;
     const tick = await this.market.saveTick({
       capturedAt: new Date(at).toISOString(),
       price,
       rawText,
       direction
     });
+    if (owner !== this.accountId) return;
     this.lastSavedPrice = price;
     this.ticks.update((rows) => [...rows, tick].slice(-200));
     this.ticksToday.update((count) => count + 1);
@@ -273,7 +346,9 @@ export class TrackingService {
   }
 
   async beginSession(): Promise<void> {
+    const owner = this.accountId;
     const trades = await this.market.lotTrades();
+    if (owner !== this.accountId) return;
     this.lotTrades.set(trades);
     const openTrade = trades
       .filter((trade) => !trade.soldAt && trade.buyPrice > 0)
@@ -290,7 +365,7 @@ export class TrackingService {
       this.planBadge.set('S1');
       this.planNote.set('S1. Waiting for the first Sell price.');
     }
-    localStorage.setItem(SESSION_KEY, JSON.stringify({
+    this.writeDeskSession({
       startedAt,
       ticks: [],
       trades: [],
@@ -311,10 +386,11 @@ export class TrackingService {
         markSell: null,
         openPnl: null
       }
-    }));
+    });
   }
 
   private applyPlan(at: number): void {
+    const owner = this.accountId;
     if (this.sessionStartedAt() == null) return;
     const buy = this.buyPrice();
     const sell = this.sellPrice();
@@ -325,7 +401,7 @@ export class TrackingService {
     this.plan = decision.plan;
     this.planBadge.set(decision.badge);
     this.planNote.set(decision.note);
-    const session = readSession();
+    const session = this.readDeskSession();
     const open = decision.plan.open;
     session.plan = {
       note: decision.note,
@@ -352,7 +428,7 @@ export class TrackingService {
         buyPrice: decision.price,
         sellPrice: sell,
         scenario: decision.scenario
-      }).then((saved) => this.rememberLot(saved)).catch(() => this.error.set('The buy could not be saved.'));
+      }).then((saved) => this.rememberLot(saved, owner)).catch(() => this.error.set('The buy could not be saved.'));
     }
     if (decision.action === 'hold' && open) {
       const holding = [...session.rounds].reverse().find((row) => row.status === 'Hold');
@@ -363,7 +439,7 @@ export class TrackingService {
       }
       if (this.lastMarkedSell == null || !samePrice(this.lastMarkedSell, sell)) {
         this.lastMarkedSell = sell;
-        void this.market.markLot({ sellPrice: sell }).then((saved) => this.rememberLot(saved)).catch(() => this.error.set('The hold could not be saved.'));
+        void this.market.markLot({ sellPrice: sell }).then((saved) => this.rememberLot(saved, owner)).catch(() => this.error.set('The hold could not be saved.'));
       }
     }
     if (decision.action === 'sell' && entry != null) {
@@ -389,7 +465,7 @@ export class TrackingService {
         soldAt: new Date(at).toISOString(),
         sellPrice: decision.price,
         scenario: decision.scenario
-      }).then((saved) => this.rememberLot(saved)).catch(() => this.error.set('The sell could not be saved.'));
+      }).then((saved) => this.rememberLot(saved, owner)).catch(() => this.error.set('The sell could not be saved.'));
     }
     if (decision.action !== 'hold' || scenarioChanged) {
       session.trades.push({
@@ -401,10 +477,11 @@ export class TrackingService {
         scenario: decision.scenario
       });
     }
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    this.writeDeskSession(session);
   }
 
-  private rememberLot(saved: LotTrade): void {
+  private rememberLot(saved: LotTrade, owner: number | null): void {
+    if (owner !== this.accountId) return;
     this.lotTrades.update((rows) => {
       const index = rows.findIndex((row) => row.lotTradeId === saved.lotTradeId);
       if (index < 0) return [...rows, saved];
@@ -414,13 +491,13 @@ export class TrackingService {
 
   private rememberSessionTick(tick: PriceTick): void {
     if (this.sessionStartedAt() == null) return;
-    const session = readSession();
+    const session = this.readDeskSession();
     session.ticks.push({
       capturedAt: tick.capturedAt,
       price: tick.price,
       rawText: tick.rawText
     });
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    this.writeDeskSession(session);
   }
 
   private advanceCandle(price: number, direction: Direction, now: number): void {
@@ -451,6 +528,7 @@ export class TrackingService {
   }
 
   private async publishCandle(bucket: OpenCandle): Promise<void> {
+    const owner = this.accountId;
     try {
       const saved = await this.market.saveCandle({
         openedAt: new Date(bucket.openedAtMs).toISOString(),
@@ -462,9 +540,11 @@ export class TrackingService {
         close: bucket.close,
         direction: bucket.direction
       });
+      if (owner !== this.accountId) return;
       this.candles.update((rows) => upsertCandle(rows, saved));
       this.candlesToday.set(this.candles().filter((row) => sameUtcDay(row.openedAt)).length);
     } catch (error) {
+      if (owner !== this.accountId) return;
       this.error.set(errorMessage(error, 'Could not save the candle.'));
     }
   }
@@ -496,16 +576,18 @@ export class TrackingService {
     this.suspectPrice = price;
     return null;
   }
+
+  private readDeskSession(): ReturnType<typeof readSession> {
+    return readSession(readUserItem(this.accountId, 'session'));
+  }
+
+  private writeDeskSession(session: ReturnType<typeof readSession>): void {
+    writeUserItem(this.accountId, 'session', JSON.stringify(session));
+  }
 }
 
-function readNumber(key: string, fallback: number): number {
-  const value = Number(localStorage.getItem(key));
-  return Number.isFinite(value) && value >= 5 ? value : fallback;
-}
-
-function readExtraRegion(kind: 'buyLot' | 'placeBuy' | 'sellLot' | 'placeSell'): RegionRect | null {
+function readExtraRegion(raw: string | null, kind: 'buyLot' | 'placeBuy' | 'sellLot' | 'placeSell'): RegionRect | null {
   try {
-    const raw = localStorage.getItem('goldm_extra_regions');
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       buyLot?: RegionRect;
@@ -529,9 +611,7 @@ function readExtraRegion(kind: 'buyLot' | 'placeBuy' | 'sellLot' | 'placeSell'):
   }
 }
 
-const SESSION_KEY = 'goldm_session';
-
-function readSession(): {
+function readSession(raw: string | null): {
   startedAt: number;
   ticks: { capturedAt: string; price: number | null; rawText: string | null }[];
   trades: { capturedAt: string; action: 'buy' | 'sell' | 'hold'; price: number; lots: number; profit: number | null; scenario: string }[];
@@ -554,7 +634,6 @@ function readSession(): {
     }
   };
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return empty;
     const parsed = JSON.parse(raw) as {
       startedAt?: number;

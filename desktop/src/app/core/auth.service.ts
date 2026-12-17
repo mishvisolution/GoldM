@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { API_BASE } from './api';
-import { LoginResponse } from './models';
+import { LoginResponse, UserProfile } from './models';
 import { SessionStore } from './session.store';
 
 @Injectable({ providedIn: 'root' })
@@ -12,11 +12,61 @@ export class AuthService {
 
   readonly user = this.session.user;
 
-  async signIn(pin: string): Promise<void> {
+  async signIn(account: string, pin: string): Promise<void> {
+    const machineId = await window.goldm?.machineId?.() ?? '';
     const response = await firstValueFrom(
-      this.http.post<LoginResponse>(`${API_BASE}/api/auth/login`, { pin })
+      this.http.post<LoginResponse>(`${API_BASE}/api/auth/login`, { account, pin, machineId })
     );
     this.session.set(response.token, response.user);
+  }
+
+  async refresh(): Promise<void> {
+    const token = this.session.token();
+    if (!token) return;
+    const user = await firstValueFrom(this.http.get<UserProfile>(`${API_BASE}/api/auth/me`));
+    this.session.set(token, user);
+  }
+
+  saveProfile(body: { displayName: string; email: string; phone: string; pin: string }): Promise<UserProfile> {
+    return firstValueFrom(this.http.put<UserProfile>(`${API_BASE}/api/auth/me`, body)).then((user) => {
+      const token = this.session.token();
+      if (token) this.session.set(token, user);
+      return user;
+    });
+  }
+
+  users(): Promise<UserProfile[]> {
+    return firstValueFrom(this.http.get<UserProfile[]>(`${API_BASE}/api/users`));
+  }
+
+  createUser(body: {
+    displayName: string;
+    userName: string;
+    email: string;
+    phone: string;
+    pin: string;
+    allowMultipleDevices: boolean;
+    liveTrading: boolean;
+    role: string;
+    expiresOn: string;
+  }): Promise<UserProfile> {
+    return firstValueFrom(this.http.post<UserProfile>(`${API_BASE}/api/users`, body));
+  }
+
+  updateUser(id: number, body: {
+    displayName: string;
+    email: string;
+    phone: string;
+    pin: string;
+    allowMultipleDevices: boolean;
+    liveTrading: boolean;
+    isActive: boolean;
+    clearMachine: boolean;
+    role: string;
+    expiresOn: string;
+    machineId: string;
+  }): Promise<UserProfile> {
+    return firstValueFrom(this.http.put<UserProfile>(`${API_BASE}/api/users/${id}`, body));
   }
 
   signOut(): void {

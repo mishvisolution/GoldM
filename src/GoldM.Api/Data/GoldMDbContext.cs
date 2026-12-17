@@ -23,6 +23,9 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.Phone).HasMaxLength(30);
             entity.Property(x => x.PinHash).HasMaxLength(200);
             entity.Property(x => x.PinSalt).HasMaxLength(100);
+            entity.Property(x => x.Role).HasMaxLength(20);
+            entity.Property(x => x.BoundMachineId).HasMaxLength(80);
+            entity.Property(x => x.ExpiresOn).HasColumnType("date");
         });
 
         modelBuilder.Entity<CaptureRegion>(entity =>

@@ -89,6 +89,23 @@ public static class DatabaseBootstrap
             CREATE INDEX IX_LotTrades_User_BoughtAt ON dbo.LotTrades(UserId, BoughtAt DESC);
         END;
 
+        IF COL_LENGTH(N'dbo.Users', N'Role') IS NULL
+            ALTER TABLE dbo.Users ADD Role NVARCHAR(20) NOT NULL CONSTRAINT DF_Users_Role DEFAULT (N'User');
+
+        IF COL_LENGTH(N'dbo.Users', N'AllowMultipleDevices') IS NULL
+            ALTER TABLE dbo.Users ADD AllowMultipleDevices BIT NOT NULL CONSTRAINT DF_Users_AllowMultiple DEFAULT (0);
+
+        IF COL_LENGTH(N'dbo.Users', N'LiveTrading') IS NULL
+            ALTER TABLE dbo.Users ADD LiveTrading BIT NOT NULL CONSTRAINT DF_Users_LiveTrading DEFAULT (0);
+
+        IF COL_LENGTH(N'dbo.Users', N'BoundMachineId') IS NULL
+            ALTER TABLE dbo.Users ADD BoundMachineId NVARCHAR(80) NULL;
+
+        IF COL_LENGTH(N'dbo.Users', N'ExpiresOn') IS NULL
+            ALTER TABLE dbo.Users ADD ExpiresOn DATE NULL;
+
+        EXEC(N'UPDATE dbo.Users SET Role = N''Admin'' WHERE UserName = N''admin'' AND Role <> N''Admin'';');
+
         IF COL_LENGTH(N'dbo.LotTrades', N'Status') IS NULL
             ALTER TABLE dbo.LotTrades ADD Status NVARCHAR(10) NOT NULL CONSTRAINT DF_LotTrades_Status DEFAULT (N'Hold');
 

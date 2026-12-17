@@ -19,6 +19,14 @@ export class SessionStore {
   readonly token = signal<string | null>(localStorage.getItem(TOKEN_KEY));
   readonly user = signal<UserProfile | null>(readUser());
 
+  constructor() {
+    window.addEventListener('storage', (event) => {
+      if (event.key !== TOKEN_KEY && event.key !== USER_KEY) return;
+      this.token.set(localStorage.getItem(TOKEN_KEY));
+      this.user.set(readUser());
+    });
+  }
+
   set(token: string, user: UserProfile): void {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(user));
