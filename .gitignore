@@ -1,9 +1,13 @@
 bin/
 obj/
+logs/
+**/login.log
 node_modules/
 dist/
 .angular/
 .vs/
 *.user
 desktop/dist/
+desktop/release/
+desktop/release-fixed/
 src/GoldM.Api/Properties/PublishProfiles/

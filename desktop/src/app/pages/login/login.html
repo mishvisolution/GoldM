@@ -1,4 +1,12 @@
 <div class="login-page">
+  <header class="login-chrome" (pointerdown)="titleDown($event)" (pointerup)="titleUp()">
+    <span class="login-chrome-title">GoldM</span>
+    <div class="win-controls">
+      <button type="button" (click)="minimize()" aria-label="Minimize">–</button>
+      <button type="button" (click)="zoom()" aria-label="Maximize">{{ fullWidth() ? '❐' : '□' }}</button>
+      <button type="button" class="is-close" (click)="closeApp()" aria-label="Close">×</button>
+    </div>
+  </header>
   <div class="login-card">
     <section class="login-left">
       <span class="login-watermark" aria-hidden="true">G</span>

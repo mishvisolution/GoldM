@@ -66,6 +66,7 @@ export class ShellPage implements OnInit {
       this.captureActive.set(onCapture);
     });
     if (window.goldm?.isDesktop) {
+      void window.goldm.setWindowMode?.('desk');
       void window.goldm.setAlwaysOnTop(true);
     }
     void this.tracking.loadRegions().catch((error) => {

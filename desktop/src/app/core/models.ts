@@ -149,6 +149,7 @@ export interface StrikeWindowRequest {
 
 export interface GoldmBridge {
   isDesktop: true;
+  apiBase?: string;
   pickRegions(): Promise<RegionSelection | null>;
   capture(regions: { buy?: RegionRect | null; sell?: RegionRect | null; chart?: RegionRect | null }): Promise<CaptureResult>;
   setAlwaysOnTop(enabled: boolean): Promise<boolean>;
@@ -171,6 +172,7 @@ export interface GoldmBridge {
   closeWindow(): void;
   minimizeWindow(): void;
   zoomWindow(): Promise<boolean>;
+  setWindowMode?(mode: 'login' | 'desk'): Promise<boolean>;
   dragWindow(dx: number, dy: number): void;
   endDrag(): void;
   machineId(): Promise<string>;

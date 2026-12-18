@@ -1,7 +1,16 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+function apiBase() {
+  const fromEnv = process.env.GOLDM_API;
+  if (fromEnv && fromEnv.trim()) return fromEnv.trim().replace(/\/$/, '');
+  const arg = process.argv.find((item) => item.startsWith('--goldm-api='));
+  if (arg) return decodeURIComponent(arg.slice('--goldm-api='.length)).replace(/\/$/, '');
+  return 'http://localhost:5080';
+}
+
 contextBridge.exposeInMainWorld('goldm', {
   isDesktop: true,
+  apiBase: apiBase(),
   pickRegions: () => ipcRenderer.invoke('pick-regions'),
   capture: (regions) => ipcRenderer.invoke('capture', regions),
   setAlwaysOnTop: (enabled) => ipcRenderer.invoke('always-on-top', enabled),
@@ -40,6 +49,7 @@ contextBridge.exposeInMainWorld('goldm', {
   closeWindow: () => ipcRenderer.send('window-close'),
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   zoomWindow: () => ipcRenderer.invoke('window-zoom'),
+  setWindowMode: (mode) => ipcRenderer.invoke('window-mode', mode === 'desk' ? 'desk' : 'login'),
   dragWindow: (dx, dy) => ipcRenderer.send('window-drag-to', dx, dy),
   endDrag: () => ipcRenderer.send('window-drag-end'),
   machineId: () => ipcRenderer.invoke('machine-id'),

@@ -106,6 +106,15 @@ public static class DatabaseBootstrap
 
         EXEC(N'UPDATE dbo.Users SET Role = N''Admin'' WHERE UserName = N''admin'' AND Role <> N''Admin'';');
 
+        IF OBJECT_ID(N'dbo.AppMigration', N'U') IS NULL
+            CREATE TABLE dbo.AppMigration (Name NVARCHAR(80) NOT NULL PRIMARY KEY);
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.AppMigration WHERE Name = N'clear-auto-machine-lock')
+        BEGIN
+            UPDATE dbo.Users SET BoundMachineId = NULL WHERE BoundMachineId IS NOT NULL;
+            INSERT INTO dbo.AppMigration (Name) VALUES (N'clear-auto-machine-lock');
+        END
+
         IF COL_LENGTH(N'dbo.LotTrades', N'Status') IS NULL
             ALTER TABLE dbo.LotTrades ADD Status NVARCHAR(10) NOT NULL CONSTRAINT DF_LotTrades_Status DEFAULT (N'Hold');
 

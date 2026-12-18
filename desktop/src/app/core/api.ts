@@ -1,6 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
-export const API_BASE = 'http://localhost:5080';
+function desktopApiBase(): string | null {
+  if (typeof window === 'undefined') return null;
+  const value = window.goldm?.apiBase;
+  return value && value.trim() ? value.trim().replace(/\/$/, '') : null;
+}
+
+export const API_BASE = desktopApiBase() ?? 'http://localhost:5080';
 
 export function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof HttpErrorResponse) {

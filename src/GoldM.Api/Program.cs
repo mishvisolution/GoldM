@@ -4,11 +4,31 @@ using GoldM.Api.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
-builder.Services.AddOpenApi();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "GoldM API",
+        Version = "v1",
+        Description = "Sign in with POST /api/auth/login, then choose Authorize and paste the token."
+    });
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Description = "JWT returned by POST /api/auth/login. Paste the token only."
+    });
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+    });
+});
 builder.Services.AddDbContext<GoldMDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("GoldM")));
 builder.Services.AddSingleton<LoginAttemptTracker>();
@@ -59,10 +79,12 @@ await using (var scope = app.Services.CreateAsyncScope())
     await DatabaseSeeder.SeedAsync(db, logger);
 }
 
-if (app.Environment.IsDevelopment())
+app.UseSwagger();
+app.UseSwaggerUI(options =>
 {
-    app.MapOpenApi();
-}
+    options.SwaggerEndpoint("/swagger/v1/swagger.json", "GoldM API");
+    options.DocumentTitle = "GoldM API";
+});
 
 app.UseCors("desktop");
 app.UseAuthentication();

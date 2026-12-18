@@ -1,10 +1,37 @@
 const { execFile } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
 const os = require('os');
 const { app, BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron');
 const path = require('path');
 const { clickPhysical, fillPhysical } = require('./click-win.cjs');
+const { startStaticServer } = require('./static-server.cjs');
 
-const DEV_URL = process.env.GOLDM_URL || 'http://localhost:4200';
+let appBaseUrl = process.env.GOLDM_URL || 'http://localhost:4200';
+let staticServer = null;
+
+function pageUrl(route) {
+  const base = appBaseUrl.replace(/\/$/, '');
+  if (!route) return base;
+  return `${base}/${String(route).replace(/^\//, '')}`;
+}
+
+function desktopApiBase() {
+  const fromEnv = process.env.GOLDM_API;
+  if (fromEnv && fromEnv.trim()) return fromEnv.trim().replace(/\/$/, '');
+  return app.isPackaged ? 'https://goldmapi.mishvisolution.com' : 'http://localhost:5080';
+}
+
+function appWebPreferences(extra = {}) {
+  return {
+    preload: path.join(__dirname, 'preload.cjs'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: false,
+    additionalArguments: [`--goldm-api=${encodeURIComponent(desktopApiBase())}`],
+    ...extra
+  };
+}
 
 let mainWindow = null;
 let overlayWindow = null;
@@ -127,33 +154,53 @@ function toScreenRect(rect) {
   };
 }
 
+let mainIsLogin = true;
+
+function workAreaFor(win) {
+  return screen.getDisplayMatching(win.getBounds()).workArea;
+}
+
+function placeLoginWindow(win) {
+  const area = workAreaFor(win);
+  const width = Math.max(480, Math.min(820, area.width - 32));
+  const height = Math.max(420, Math.min(540, area.height - 32));
+  win.setAlwaysOnTop(false);
+  win.setBounds({
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: Math.round(area.y + (area.height - height) / 2),
+    width,
+    height
+  });
+}
+
+function placeDeskWindow(win) {
+  const area = workAreaFor(win);
+  win.setBounds({ x: area.x, y: area.y, width: area.width, height: area.height });
+  win.setAlwaysOnTop(true, 'floating');
+}
+
 function createMain() {
   const area = screen.getPrimaryDisplay().workArea;
+  const width = Math.max(480, Math.min(820, area.width - 32));
+  const height = Math.max(420, Math.min(540, area.height - 32));
 
   mainWindow = new BrowserWindow({
-    width: area.width,
-    height: area.height,
-    x: area.x,
-    y: area.y,
-    minWidth: 480,
-    minHeight: 56,
+    width,
+    height,
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: Math.round(area.y + (area.height - height) / 2),
+    minWidth: 640,
+    minHeight: 440,
     title: 'GoldM',
     frame: false,
     transparent: true,
     thickFrame: false,
     backgroundColor: '#00000000',
     autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-      backgroundThrottling: false
-    }
+    webPreferences: appWebPreferences({ backgroundThrottling: false })
   });
 
-  mainWindow.setAlwaysOnTop(true, 'floating');
-  mainWindow.loadURL(DEV_URL);
+  mainWindow.loadURL(pageUrl());
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -208,10 +255,22 @@ function cropBase64(shot, region) {
   return shot.image.crop({ x, y, width, height }).toPNG().toString('base64');
 }
 
-app.whenReady().then(createMain);
+app.whenReady().then(async () => {
+  if (app.isPackaged && !process.env.GOLDM_URL) {
+    const root = path.join(app.getAppPath(), 'dist', 'desktop', 'browser');
+    const started = await startStaticServer(root);
+    staticServer = started.server;
+    appBaseUrl = started.url;
+  }
+  createMain();
+});
 
 app.on('window-all-closed', () => {
   app.quit();
+});
+
+app.on('before-quit', () => {
+  if (staticServer) staticServer.close();
 });
 
 ipcMain.handle('always-on-top', (_event, enabled) => {
@@ -611,15 +670,10 @@ ipcMain.handle('open-popup', async (_event, name) => {
     alwaysOnTop: true,
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false
-    }
+    webPreferences: appWebPreferences()
   });
   win.setAlwaysOnTop(true, 'screen-saver');
-  win.loadURL(`${DEV_URL}/${kind === 'log' ? 'session-log' : 'trade-settings'}`);
+  win.loadURL(pageUrl(kind === 'log' ? 'session-log' : 'trade-settings'));
   win.on('closed', () => {
     if (popups[kind] === win) delete popups[kind];
   });
@@ -687,13 +741,7 @@ ipcMain.handle('open-strike', (event, payload) => {
     title: `GoldM ${side} ${strike}`,
     autoHideMenuBar: true,
     backgroundColor: '#e8edf5',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-      backgroundThrottling: false
-    }
+    webPreferences: appWebPreferences({ backgroundThrottling: false })
   });
   win.setAlwaysOnTop(true, 'floating');
   const session = cleanStrikeSession(payload?.session);
@@ -704,7 +752,7 @@ ipcMain.handle('open-strike', (event, payload) => {
     expiry,
     chart
   });
-  win.loadURL(`${DEV_URL}/strike?${params.toString()}`);
+  win.loadURL(pageUrl(`strike?${params.toString()}`));
   win.webContents.on('did-finish-load', () => {
     if (parent && !parent.isDestroyed() && !parent.webContents.isDestroyed()) {
       parent.webContents.send('strike-refresh');
@@ -779,6 +827,14 @@ function windowFillsWorkArea(win) {
 function toggleMainZoom(win) {
   if (!win || win.isDestroyed()) return false;
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
+  if (mainIsLogin) {
+    if (windowFillsWorkArea(win)) {
+      placeLoginWindow(win);
+      return false;
+    }
+    win.setBounds({ x: area.x, y: area.y, width: area.width, height: area.height });
+    return true;
+  }
   if (windowFillsWorkArea(win)) {
     const width = Math.min(1100, Math.max(720, area.width - 120));
     const height = Math.min(760, Math.max(520, area.height - 120));
@@ -794,6 +850,20 @@ function toggleMainZoom(win) {
   return true;
 }
 
+function savedMachineId() {
+  const file = path.join(app.getPath('userData'), 'machine-id.txt');
+  try {
+    const existing = fs.readFileSync(file, 'utf8').trim().toLowerCase();
+    if (/^[a-z0-9]{6,64}$/.test(existing)) return existing;
+  } catch {
+    // The first sign-in on this computer creates the file.
+  }
+  const created = crypto.randomBytes(16).toString('hex');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, created);
+  return created;
+}
+
 ipcMain.handle('machine-id', () => {
   const skip = /virtual|vpn|hyper-v|vethernet|wsl|loopback|bluetooth|pseudo|tunnel/i;
   const preferred = [];
@@ -806,12 +876,21 @@ ipcMain.handle('machine-id', () => {
     }
   }
   const chosen = (preferred.length ? preferred : rest).sort()[0] || '';
-  return chosen;
+  return chosen || savedMachineId();
 });
 
 ipcMain.handle('window-zoom', (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   return toggleMainZoom(win);
+});
+
+ipcMain.handle('window-mode', (event, mode) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isDestroyed()) return false;
+  mainIsLogin = mode !== 'desk';
+  if (mainIsLogin) placeLoginWindow(win);
+  else placeDeskWindow(win);
+  return true;
 });
 
 let titleDrag = null;
