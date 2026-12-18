@@ -42,6 +42,12 @@
 
     <div class="topbar-actions">
       <div class="top-user">
+        @if (updates.current()) {
+          <span class="app-version">v{{ updates.current() }}</span>
+        }
+        @if (updates.available()) {
+          <button type="button" class="app-update" [disabled]="updates.updating()" (click)="updates.install()">{{ updates.updating() ? 'Downloading…' : 'Update' }}</button>
+        }
         <button type="button" [disabled]="desk.holding()" (click)="signOut()">Sign out</button>
       </div>
       <div class="win-controls">
@@ -51,6 +57,17 @@
       </div>
     </div>
   </header>
+
+  @if (updates.available()) {
+    <section class="update-alert shell-update">
+      <div>
+        <strong>GoldM {{ updates.available() }} is ready.</strong>
+        <p>This computer is on {{ updates.current() }}. Update downloads the installer and opens it.</p>
+        @if (updates.error()) { <p class="form-error">{{ updates.error() }}</p> }
+      </div>
+      <button type="button" [disabled]="updates.updating()" (click)="updates.install()">{{ updates.updating() ? 'Downloading…' : 'Update now' }}</button>
+    </section>
+  }
 
   @if (showPositions()) {
     <app-positions [docked]="true" (hide)="positionsOpen.set(false)" />
@@ -65,7 +82,7 @@
       <main class="content">
         <router-outlet />
       </main>
-      <footer class="foot">GoldM · local workspace</footer>
+      <footer class="foot">GoldM{{ updates.current() ? ' ' + updates.current() : '' }}</footer>
     </div>
 
     <aside class="settings" [class.is-off]="angelActive()">

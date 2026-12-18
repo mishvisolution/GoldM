@@ -1,11 +1,11 @@
-@if (updateVersion()) {
+@if (updates.available()) {
   <section class="update-alert">
     <div>
-      <strong>GoldM {{ updateVersion() }} is ready.</strong>
-      <p>This computer is on {{ appVersion() }}. Update downloads the installer and opens it so this desktop app is replaced.</p>
-      @if (updateError()) { <p class="form-error">{{ updateError() }}</p> }
+      <strong>GoldM {{ updates.available() }} is ready.</strong>
+      <p>This computer is on {{ updates.current() }}. Update downloads the installer and opens it so this desktop app is replaced.</p>
+      @if (updates.error()) { <p class="form-error">{{ updates.error() }}</p> }
     </div>
-    <button type="button" [disabled]="updating()" (click)="installUpdate()">{{ updating() ? 'Downloading…' : 'Update now' }}</button>
+    <button type="button" [disabled]="updates.updating()" (click)="installUpdate()">{{ updates.updating() ? 'Downloading…' : 'Update now' }}</button>
   </section>
 }
 
@@ -13,7 +13,7 @@
   <div>
     <span class="kicker">{{ today | date:'EEEE, d MMMM' }}</span>
     <h1>Welcome, {{ displayName() }}</h1>
-    <p>Today’s lots, and the profit or loss on every closed trade.{{ appVersion() ? ' Version ' + appVersion() + '.' : '' }}</p>
+    <p>Today’s lots, and the profit or loss on every closed trade.{{ updates.current() ? ' Version ' + updates.current() + '.' : '' }}</p>
   </div>
   <button type="button" class="dash-refresh" (click)="load()">Refresh</button>
 </section>

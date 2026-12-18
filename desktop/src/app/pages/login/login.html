@@ -62,12 +62,23 @@
         </button>
       </form>
 
+      @if (updates.available()) {
+        <section class="update-alert login-update">
+          <div>
+            <strong>GoldM {{ updates.available() }} is ready.</strong>
+            <p>This computer is on {{ updates.current() }}.</p>
+            @if (updates.error()) { <p class="form-error">{{ updates.error() }}</p> }
+          </div>
+          <button type="button" [disabled]="updates.updating()" (click)="updates.install()">{{ updates.updating() ? 'Downloading…' : 'Update now' }}</button>
+        </section>
+      }
+
       <p class="api-note" [class.is-offline]="apiOnline() === false" [class.is-ready]="apiOnline() === true">
         <span class="api-dot"></span>
         @if (apiOnline() === null) {
           Checking the API…
         } @else if (apiOnline()) {
-          API ready
+          API ready{{ updates.current() ? ' · v' + updates.current() : '' }}
         } @else {
           API is not reachable
         }
