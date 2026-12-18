@@ -1,4 +1,6 @@
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
+const http = require('http');
+const https = require('https');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -897,6 +899,65 @@ function savedMachineId() {
   fs.writeFileSync(file, created);
   return created;
 }
+
+ipcMain.handle('app-version', () => app.getVersion());
+
+function downloadFile(fileUrl, dest, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 4) {
+      reject(new Error('The update download was redirected too many times.'));
+      return;
+    }
+    let parsed;
+    try {
+      parsed = new URL(fileUrl);
+    } catch {
+      reject(new Error('The update address is not valid.'));
+      return;
+    }
+    const client = parsed.protocol === 'https:' ? https : http;
+    const req = client.get(parsed, (res) => {
+      const status = res.statusCode || 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        res.resume();
+        const next = new URL(res.headers.location, parsed).toString();
+        downloadFile(next, dest, redirects + 1).then(resolve, reject);
+        return;
+      }
+      if (status !== 200) {
+        res.resume();
+        reject(new Error('The update could not be downloaded.'));
+        return;
+      }
+      const file = fs.createWriteStream(dest);
+      res.pipe(file);
+      file.on('finish', () => file.close((error) => error ? reject(error) : resolve()));
+      file.on('error', reject);
+    });
+    req.on('error', reject);
+  });
+}
+
+ipcMain.handle('install-update', async () => {
+  const base = desktopApiBase();
+  const dest = path.join(app.getPath('temp'), 'GoldM-Setup.exe');
+  await downloadFile(`${base}/api/app/download`, dest);
+  const header = Buffer.alloc(2);
+  const opened = fs.openSync(dest, 'r');
+  try {
+    fs.readSync(opened, header, 0, 2, 0);
+  } finally {
+    fs.closeSync(opened);
+  }
+  if (header.toString() !== 'MZ') {
+    fs.rmSync(dest, { force: true });
+    throw new Error('The downloaded file is not the GoldM installer.');
+  }
+  const child = spawn(dest, [], { detached: true, stdio: 'ignore', windowsHide: false });
+  child.unref();
+  setTimeout(() => app.quit(), 400);
+  return true;
+});
 
 ipcMain.handle('machine-id', () => {
   const skip = /virtual|vpn|hyper-v|vethernet|wsl|loopback|bluetooth|pseudo|tunnel/i;

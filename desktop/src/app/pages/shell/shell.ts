@@ -44,6 +44,9 @@ export class ShellPage implements OnInit, OnDestroy {
   readonly accountPinAgain = signal('');
   readonly accountNote = signal('');
   readonly accountError = signal<string | null>(null);
+  readonly tradeNote = signal('');
+  readonly tradeError = signal<string | null>(null);
+  readonly tradeSaving = signal(false);
   readonly settingsTab = signal<'angel' | 'account' | 'trade'>('angel');
   private seenUser: number | null | undefined = undefined;
   private lotTimer: number | null = null;
@@ -132,6 +135,20 @@ export class ShellPage implements OnInit, OnDestroy {
     }
   }
 
+  async saveTrade(): Promise<void> {
+    this.tradeError.set(null);
+    this.tradeNote.set('');
+    this.tradeSaving.set(true);
+    try {
+      await this.trade.saveForUser();
+      this.tradeNote.set('Trade settings saved for this account.');
+    } catch (error) {
+      this.tradeError.set(errorMessage(error, 'Trade settings could not be saved.'));
+    } finally {
+      this.tradeSaving.set(false);
+    }
+  }
+
   async saveAccount(): Promise<void> {
     this.accountError.set(null);
     this.accountNote.set('');
@@ -185,6 +202,42 @@ export class ShellPage implements OnInit, OnDestroy {
 
   setLoss(event: Event): void {
     this.trade.setLossPercent(numberFrom(event));
+  }
+
+  setMinutes(event: Event): void {
+    this.trade.setMinutes(numberFrom(event));
+  }
+
+  setLotSize2(event: Event): void {
+    this.trade.setLotSize2(numberFrom(event));
+  }
+
+  setProfit2(event: Event): void {
+    this.trade.setProfit2Percent(numberFrom(event));
+  }
+
+  setLoss2(event: Event): void {
+    this.trade.setLoss2Percent(numberFrom(event));
+  }
+
+  setMinutes2(event: Event): void {
+    this.trade.setMinutes2(numberFrom(event));
+  }
+
+  setLotSize3(event: Event): void {
+    this.trade.setLotSize3(numberFrom(event));
+  }
+
+  setProfit3(event: Event): void {
+    this.trade.setProfit3Percent(numberFrom(event));
+  }
+
+  setLoss3(event: Event): void {
+    this.trade.setLoss3Percent(numberFrom(event));
+  }
+
+  setMinutes3(event: Event): void {
+    this.trade.setMinutes3(numberFrom(event));
   }
 
   openCapture(event: Event): void {

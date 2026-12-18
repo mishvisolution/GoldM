@@ -82,10 +82,70 @@ function Assert-PackagedApiUrl {
     }
 }
 
+function Get-PackageVersion {
+    param([string]$PackagePath)
+    $raw = Get-Content -Path $PackagePath -Raw
+    if ($raw -notmatch '"version"\s*:\s*"(\d+\.\d+\.\d+)"') {
+        throw 'desktop\package.json has no version.'
+    }
+    return $Matches[1]
+}
+
+function Set-PackageVersion {
+    param(
+        [string]$PackagePath,
+        [string]$Version
+    )
+    $raw = Get-Content -Path $PackagePath -Raw
+    $updated = [regex]::Replace($raw, '"version"\s*:\s*"\d+\.\d+\.\d+"', ('"version": "{0}"' -f $Version), 1)
+    if ($updated -eq $raw) { throw 'Could not update the version in desktop\package.json.' }
+    [System.IO.File]::WriteAllText($PackagePath, $updated)
+}
+
+function Step-Version {
+    param([string]$Version)
+    $parts = $Version.Split('.')
+    return '{0}.{1}.{2}' -f $parts[0], $parts[1], ([int]$parts[2] + 1)
+}
+
+function Publish-GoldMRelease {
+    param(
+        [string]$Version,
+        [string]$SetupPath,
+        [string]$RepoRoot
+    )
+    $manifest = (@{
+        version = $Version
+        releasedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+    } | ConvertTo-Json -Compress)
+    $releaseDir = Split-Path $SetupPath -Parent
+    [System.IO.File]::WriteAllText((Join-Path $releaseDir 'version.json'), $manifest)
+    $targets = @(
+        (Join-Path $RepoRoot 'src\GoldM.Api\App_Data\updates'),
+        'D:\wwwroot\GoldM\downloads'
+    )
+    foreach ($dir in $targets) {
+        try {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Copy-Item $SetupPath (Join-Path $dir 'GoldM-Setup.exe') -Force
+            [System.IO.File]::WriteAllText((Join-Path $dir 'version.json'), $manifest)
+            Write-Host "Update published to $dir"
+        }
+        catch {
+            Write-Host "Could not publish the update to ${dir}: $($_.Exception.Message)"
+        }
+    }
+}
+
 $repoRoot = Get-RepoRoot
 $desktop = Join-Path $repoRoot 'desktop'
+$packageFile = Join-Path $desktop 'package.json'
 $mainFile = Join-Path $desktop 'electron\main.cjs'
 Assert-PackagedApiUrl -MainFile $mainFile -ExpectedUrl $ApiBaseUrl
+$previousVersion = Get-PackageVersion $packageFile
+$appVersion = Step-Version $previousVersion
+Set-PackageVersion -PackagePath $packageFile -Version $appVersion
+Write-Host "Version: $previousVersion -> $appVersion"
 
 $node = Get-NodeExecutable
 $nodeDir = Split-Path $node.Path -Parent
@@ -146,17 +206,25 @@ try {
         Invoke-NpmCommand 'run dist'
     }
 }
+catch {
+    Set-PackageVersion -PackagePath $packageFile -Version $previousVersion
+    throw
+}
 finally {
     Pop-Location
 }
 
 $setup = Join-Path $desktop 'release\GoldM-Setup.exe'
 if (-not (Test-Path $setup)) {
+    Set-PackageVersion -PackagePath $packageFile -Version $previousVersion
     throw "The installer was not created at $setup."
 }
 
 $item = Get-Item $setup
+Publish-GoldMRelease -Version $appVersion -SetupPath $setup -RepoRoot $repoRoot
+
 Write-Host ''
+Write-Host "Version:   $appVersion"
 Write-Host "Installer: $($item.FullName)"
 Write-Host ("Size:      {0:N1} MB" -f ($item.Length / 1MB))
 Write-Host "Built:     $($item.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))"

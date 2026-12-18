@@ -1,3 +1,5 @@
+using GoldM.Api.Data;
+
 namespace GoldM.Api.Models;
 
 public record LoginRequest(string? Pin, string? MachineId, string? Account);
@@ -20,6 +22,53 @@ public record SaveProfileRequest(string? DisplayName, string? Email, string? Pho
 public record AngelSettingsResponse(string ClientCode, string ApiKey, string Pin);
 
 public record SaveAngelSettingsRequest(string? ClientCode, string? ApiKey, string? Pin);
+
+public record TradeSettingsResponse(
+    bool Saved,
+    decimal LotSize,
+    decimal ProfitPercent,
+    decimal LossPercent,
+    decimal Minutes,
+    decimal LotSize2,
+    decimal Profit2Percent,
+    decimal Loss2Percent,
+    decimal Minutes2,
+    decimal LotSize3,
+    decimal Profit3Percent,
+    decimal Loss3Percent,
+    decimal Minutes3)
+{
+    public static TradeSettingsResponse Empty { get; } = new(false, 1, 2.5m, 2.5m, 0, 1, 2.5m, 2.5m, 0, 1, 2.5m, 2.5m, 0);
+
+    public static TradeSettingsResponse From(UserTradeSetting row) => new(
+        true,
+        row.LotSize,
+        row.ProfitPercent,
+        row.LossPercent,
+        row.Minutes,
+        row.LotSize2,
+        row.Profit2Percent,
+        row.Loss2Percent,
+        row.Minutes2,
+        row.LotSize3,
+        row.Profit3Percent,
+        row.Loss3Percent,
+        row.Minutes3);
+}
+
+public record SaveTradeSettingsRequest(
+    decimal LotSize,
+    decimal ProfitPercent,
+    decimal LossPercent,
+    decimal Minutes,
+    decimal LotSize2,
+    decimal Profit2Percent,
+    decimal Loss2Percent,
+    decimal Minutes2,
+    decimal LotSize3,
+    decimal Profit3Percent,
+    decimal Loss3Percent,
+    decimal Minutes3);
 
 public record CreateUserRequest(
     string? DisplayName,

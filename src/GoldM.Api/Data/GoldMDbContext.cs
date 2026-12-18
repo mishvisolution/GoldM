@@ -5,6 +5,7 @@ namespace GoldM.Api.Data;
 public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContext(options)
 {
     public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<UserTradeSetting> UserTradeSettings => Set<UserTradeSetting>();
     public DbSet<CaptureRegion> CaptureRegions => Set<CaptureRegion>();
     public DbSet<PriceTick> PriceTicks => Set<PriceTick>();
     public DbSet<CandleLog> CandleLogs => Set<CandleLog>();
@@ -29,6 +30,28 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.AngelApiKey).HasMaxLength(80);
             entity.Property(x => x.AngelPin).HasMaxLength(40);
             entity.Property(x => x.ExpiresOn).HasColumnType("date");
+        });
+
+        modelBuilder.Entity<UserTradeSetting>(entity =>
+        {
+            entity.ToTable("UserTradeSettings");
+            entity.HasKey(x => x.UserId);
+            entity.Property(x => x.LotSize).HasPrecision(18, 4);
+            entity.Property(x => x.ProfitPercent).HasPrecision(9, 4);
+            entity.Property(x => x.LossPercent).HasPrecision(9, 4);
+            entity.Property(x => x.Minutes).HasPrecision(9, 4);
+            entity.Property(x => x.LotSize2).HasPrecision(18, 4);
+            entity.Property(x => x.Profit2Percent).HasPrecision(9, 4);
+            entity.Property(x => x.Loss2Percent).HasPrecision(9, 4);
+            entity.Property(x => x.Minutes2).HasPrecision(9, 4);
+            entity.Property(x => x.LotSize3).HasPrecision(18, 4);
+            entity.Property(x => x.Profit3Percent).HasPrecision(9, 4);
+            entity.Property(x => x.Loss3Percent).HasPrecision(9, 4);
+            entity.Property(x => x.Minutes3).HasPrecision(9, 4);
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<CaptureRegion>(entity =>

@@ -11,3 +11,4 @@ desktop/dist/
 desktop/release/
 desktop/release-fixed/
 src/GoldM.Api/Properties/PublishProfiles/
+src/GoldM.Api/App_Data/

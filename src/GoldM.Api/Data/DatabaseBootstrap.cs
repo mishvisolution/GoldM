@@ -128,6 +128,26 @@ public static class DatabaseBootstrap
             ALTER TABLE dbo.LotTrades ADD Status NVARCHAR(10) NOT NULL CONSTRAINT DF_LotTrades_Status DEFAULT (N'Hold');
 
         EXEC(N'UPDATE dbo.LotTrades SET Status = N''Sold'' WHERE SoldAt IS NOT NULL AND Status <> N''Sold'';');
+
+        IF OBJECT_ID(N'dbo.UserTradeSettings', N'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.UserTradeSettings (
+                UserId INT NOT NULL PRIMARY KEY,
+                LotSize DECIMAL(18,4) NOT NULL CONSTRAINT DF_UserTrade_Lot DEFAULT (1),
+                ProfitPercent DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Profit DEFAULT (2.5),
+                LossPercent DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Loss DEFAULT (2.5),
+                Minutes DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Minutes DEFAULT (0),
+                LotSize2 DECIMAL(18,4) NOT NULL CONSTRAINT DF_UserTrade_Lot2 DEFAULT (1),
+                Profit2Percent DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Profit2 DEFAULT (2.5),
+                Loss2Percent DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Loss2 DEFAULT (2.5),
+                Minutes2 DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Minutes2 DEFAULT (0),
+                LotSize3 DECIMAL(18,4) NOT NULL CONSTRAINT DF_UserTrade_Lot3 DEFAULT (1),
+                Profit3Percent DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Profit3 DEFAULT (2.5),
+                Loss3Percent DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Loss3 DEFAULT (2.5),
+                Minutes3 DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Minutes3 DEFAULT (0),
+                CONSTRAINT FK_UserTradeSettings_Users FOREIGN KEY (UserId) REFERENCES dbo.Users(UserId)
+            );
+        END
         """;
 
     public static async Task EnsureCreatedAsync(string connectionString, CancellationToken cancellationToken = default)

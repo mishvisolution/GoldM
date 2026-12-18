@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld('goldm', {
   setWindowMode: (mode) => ipcRenderer.invoke('window-mode', mode === 'desk' ? 'desk' : 'login'),
   dragWindow: (dx, dy) => ipcRenderer.send('window-drag-to', dx, dy),
   endDrag: () => ipcRenderer.send('window-drag-end'),
+  appVersion: () => ipcRenderer.invoke('app-version'),
+  installUpdate: () => ipcRenderer.invoke('install-update'),
   machineId: () => ipcRenderer.invoke('machine-id'),
   closePrivateWindows: () => ipcRenderer.invoke('close-private-windows')
 });

@@ -10,6 +10,8 @@ const API_KEY = 'goldm_angel_key';
 const LOGIN_URL = 'https://apiconnect.angelone.in/rest/auth/angelbroking/user/v1/loginByPassword';
 const QUOTE_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/market/v1/quote/';
 const ORDER_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/placeOrder';
+const MODIFY_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/modifyOrder';
+const ORDER_BOOK_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/getOrderBook';
 const POSITION_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/getPosition';
 const RMS_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/user/v1/getRMS';
 const CANDLE_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/historical/v1/getCandleData';
@@ -99,6 +101,7 @@ export class AngelService {
   private lastQuoteAt = 0;
   private quoteChain: Promise<void> = Promise.resolve();
   private readonly tickAt = new Map<string, number>();
+  private readonly resting = new Map<string, string>();
 
   constructor() {
     this.loadFor(this.sessionStore.user()?.userId ?? null);
@@ -371,31 +374,134 @@ export class AngelService {
 
   async placeOrder(contract: GoldMiniContract, side: 'BUY' | 'SELL', lots: number): Promise<void> {
     const quantity = Math.max(1, Math.round(lots)) * Math.max(1, contract.lotSize);
-    const confirmed = window.confirm(
-      `${side} ${contract.symbol} as a market order, ${Math.max(1, Math.round(lots))} lot (${quantity} units)? This is sent to Angel One.`
-    );
+    const sellPrice = side === 'SELL' ? await this.angelSellPrice(contract.token) : 0;
+    const confirmed = window.confirm(side === 'SELL'
+      ? `SELL ${contract.symbol} at Angel One's price ${sellPrice.toFixed(2)}, ${Math.max(1, Math.round(lots))} lot (${quantity} units)? This is sent to Angel One.`
+      : `BUY ${contract.symbol} as a market order, ${Math.max(1, Math.round(lots))} lot (${quantity} units)? This is sent to Angel One.`);
     if (!confirmed) return;
     await this.sendOrder(contract, side, lots);
   }
 
-  async sendOrder(contract: GoldMiniContract, side: 'BUY' | 'SELL', lots: number): Promise<void> {
-    const quantity = Math.max(1, Math.round(lots)) * Math.max(1, contract.lotSize);
-    await this.submitOrder(contract.symbol, contract.token, side, quantity);
+  async sendOrder(contract: GoldMiniContract, side: 'BUY' | 'SELL', lots: number): Promise<number | null> {
+    const quantity = (Math.max(1, Math.round(Number(lots))) || 1) * Math.max(1, contract.lotSize);
+    const key = `${contract.token}:${side}`;
+    const existing = this.resting.get(key) ?? '';
+    if (side === 'SELL') {
+      const filled = await this.confirmSell(contract, quantity, key, existing);
+      this.appBuys.note(contract.token, contract.symbol, side, quantity);
+      this.orderNote.set(`SELL filled at ${filled.price.toFixed(2)}. Order ${filled.orderId}.`);
+      return filled.price;
+    }
+    if (existing) {
+      await this.finishResting(key, existing);
+      this.appBuys.note(contract.token, contract.symbol, side, quantity);
+      this.orderNote.set(`${side} filled. Order ${existing}.`);
+      return null;
+    }
+    const orderId = await this.submitOrder(contract.symbol, contract.token, side, quantity);
+    if (orderId) this.resting.set(key, orderId);
+    if (orderId) await this.finishResting(key, orderId);
+    this.appBuys.note(contract.token, contract.symbol, side, quantity);
+    this.orderNote.set(orderId ? `${side} filled. Order ${orderId}.` : `${side} filled.`);
+    return null;
   }
 
   async sellPosition(row: AngelPosition, units: number): Promise<void> {
     const quantity = Math.max(1, Math.round(units));
+    const price = await this.angelSellPrice(row.token);
     const confirmed = window.confirm(
-      `SELL ${row.symbol} as a market order, ${quantity} units? This is sent to Angel One.`
+      `SELL ${row.symbol} at Angel One's price ${price.toFixed(2)}, ${quantity} units? This is sent to Angel One.`
     );
     if (!confirmed) return;
-    await this.submitOrder(row.symbol, row.token, 'SELL', quantity);
+    const filled = await this.confirmSell(
+      { symbol: row.symbol, token: row.token, expiry: row.expiry, strike: row.strike ?? 0, lotSize: row.lotSize || 1, right: 'CE' },
+      quantity,
+      `${row.token}:SELL`
+    );
+    this.appBuys.note(row.token, row.symbol, 'SELL', quantity);
+    this.orderNote.set(`SELL filled at ${filled.price.toFixed(2)}. Order ${filled.orderId}.`);
   }
 
-  private async submitOrder(symbol: string, token: string, side: 'BUY' | 'SELL', quantity: number): Promise<void> {
+  private async angelSellPrice(token: string): Promise<number> {
+    const body = await this.postQuote<QuoteBody>({ mode: 'LTP', exchangeTokens: { MCX: [token] } });
+    const row = (body.data?.fetched ?? []).find((item) => (item.symbolToken || item.symboltoken) === token);
+    const price = Number(row?.ltp);
+    if (!(price > 0)) throw new Error('Angel One has no live price for this sell.');
+    return price;
+  }
+
+  private async confirmSell(contract: GoldMiniContract, quantity: number, key: string, existingId = ''): Promise<{ orderId: string; price: number }> {
+    let orderId = existingId;
+    let price = 0;
+    let replacements = 0;
+    if (!orderId) {
+      price = await this.angelSellPrice(contract.token);
+      orderId = await this.submitOrder(contract.symbol, contract.token, 'SELL', quantity, price);
+      if (!orderId) throw new Error('Angel One did not accept the sell.');
+      this.resting.set(key, orderId);
+    }
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await wait(500);
+      const row = await this.lookupOrder(orderId);
+      if (row) {
+        const status = (row.orderstatus || row.status || '').toLowerCase();
+        if (status === 'complete' || status === 'filled') {
+          this.resting.delete(key);
+          return { orderId, price: angelFill(row, price) };
+        }
+        if (status.includes('reject') || status === 'cancelled' || status === 'canceled') {
+          this.resting.delete(key);
+          if (replacements >= 3) throw new Error(row.text?.trim() || 'Angel One rejected the sell.');
+          replacements++;
+          price = await this.angelSellPrice(contract.token);
+          orderId = await this.submitOrder(contract.symbol, contract.token, 'SELL', quantity, price);
+          if (!orderId) throw new Error('Angel One did not accept the sell.');
+          this.resting.set(key, orderId);
+          continue;
+        }
+      }
+      if (attempt === 3 || attempt === 6) {
+        const next = await this.angelSellPrice(contract.token);
+        if (next > 0 && next !== price && await this.modifySell(orderId, contract, quantity, next)) price = next;
+      }
+    }
+    this.resting.set(key, orderId);
+    throw new Error('Angel One has not filled that sell yet.');
+  }
+
+  private async modifySell(orderId: string, contract: GoldMiniContract, quantity: number, price: number): Promise<boolean> {
+    const session = this.session;
+    if (!session) return false;
+    try {
+      const body = await angelFetch<OrderBody>(MODIFY_URL, {
+        method: 'POST',
+        headers: headers(session.apiKey, session.jwt),
+        body: JSON.stringify({
+          variety: 'NORMAL',
+          orderid: orderId,
+          ordertype: 'LIMIT',
+          producttype: 'CARRYFORWARD',
+          duration: 'DAY',
+          price: price.toFixed(2),
+          quantity: String(quantity),
+          tradingsymbol: contract.symbol,
+          symboltoken: contract.token,
+          exchange: 'MCX',
+          triggerprice: '0'
+        })
+      });
+      if (body.status) this.orderNote.set(`SELL moved to Angel One's price ${price.toFixed(2)}.`);
+      return body.status === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async submitOrder(symbol: string, token: string, side: 'BUY' | 'SELL', quantity: number, price = 0): Promise<string> {
     const session = this.session;
     if (!session) throw new Error('Connect to Angel One first.');
-    this.orderNote.set(null);
+    const limit = price > 0;
+    this.orderNote.set(limit ? `${side} ${price.toFixed(2)} sent to Angel One…` : `${side} sent to Angel One…`);
     const body = await angelFetch<OrderBody>(ORDER_URL, {
       method: 'POST',
       headers: headers(session.apiKey, session.jwt),
@@ -405,19 +511,48 @@ export class AngelService {
         symboltoken: token,
         transactiontype: side,
         exchange: 'MCX',
-        ordertype: 'MARKET',
+        ordertype: limit ? 'LIMIT' : 'MARKET',
         producttype: 'CARRYFORWARD',
         duration: 'DAY',
-        price: '0',
+        price: limit ? price.toFixed(2) : '0',
         squareoff: '0',
         stoploss: '0',
-        quantity: String(quantity)
+        quantity: String(quantity),
+        scripconsent: 'yes'
       })
     });
     if (!body.status) throw new Error(body.message || 'The order was rejected.');
-    this.appBuys.note(token, symbol, side, quantity);
-    const orderId = body.data?.orderid || body.data?.orderId || '';
-    this.orderNote.set(orderId ? `${side} sent. Order ${orderId}.` : `${side} sent.`);
+    return body.data?.orderid || body.data?.orderId || '';
+  }
+
+  private async finishResting(key: string, orderId: string): Promise<void> {
+    let seen = false;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await wait(500);
+      const row = await this.lookupOrder(orderId);
+      if (!row) continue;
+      seen = true;
+      const status = (row.orderstatus || row.status || '').toLowerCase();
+      if (status === 'complete' || status === 'filled') {
+        this.resting.delete(key);
+        return;
+      }
+      if (status.includes('reject') || status === 'cancelled' || status === 'canceled') {
+        this.resting.delete(key);
+        throw new Error(row.text?.trim() || 'Angel One rejected the order.');
+      }
+    }
+    if (!seen) this.resting.delete(key);
+    throw new Error(seen
+      ? 'Angel One has not filled that order yet.'
+      : 'Angel One did not confirm that order.');
+  }
+
+  private async lookupOrder(orderId: string): Promise<OrderRow | null> {
+    const session = this.session;
+    if (!session) return null;
+    const body = await angelFetch<OrderBookBody>(ORDER_BOOK_URL, { headers: headers(session.apiKey, session.jwt) });
+    return (body.data ?? []).find((row) => String(row.orderid || row.orderId || '') === orderId) ?? null;
   }
 
   private openSocket(): void {
@@ -812,6 +947,29 @@ interface OrderBody {
   status?: boolean;
   message?: string;
   data?: { orderid?: string; orderId?: string };
+}
+
+interface OrderRow {
+  orderid?: string;
+  orderId?: string;
+  orderstatus?: string;
+  status?: string;
+  text?: string;
+  averageprice?: string | number;
+  price?: string | number;
+}
+
+function angelFill(row: OrderRow, fallback: number): number {
+  const average = Number(row.averageprice);
+  if (average > 0) return average;
+  const price = Number(row.price);
+  return price > 0 ? price : fallback;
+}
+
+interface OrderBookBody {
+  status?: boolean;
+  message?: string;
+  data?: OrderRow[];
 }
 
 interface QuoteBody {
