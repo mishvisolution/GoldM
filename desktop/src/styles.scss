@@ -347,6 +347,16 @@ app-positions.is-dock { display: block; flex: 0 0 auto; min-height: 0; }
   color: #475569; font-size: 1.1rem; cursor: pointer; -webkit-app-region: no-drag;
 }
 .win-controls button:hover { background: #f1f5f9; }
+.win-controls button:disabled { opacity: 0.35; cursor: not-allowed; }
+.win-controls button:disabled:hover { background: transparent; }
+.brand.is-locked, .top-nav.is-locked a, .top-nav.is-locked button:not(.nav-positions) { pointer-events: none; opacity: 0.4; }
+.top-nav.is-holding a:not(.nav-market), .top-nav.is-holding button:not(.nav-positions) { pointer-events: none; opacity: 0.4; }
+.position-sell {
+  height: 28px; padding: 0 0.7rem; border: 0; border-radius: 999px;
+  background: #e11d48; color: #fff; font-size: 0.72rem; font-weight: 800; cursor: pointer;
+}
+.position-sell:disabled { opacity: 0.6; cursor: not-allowed; }
+.top-user button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .capture-only {
   height: 100%;

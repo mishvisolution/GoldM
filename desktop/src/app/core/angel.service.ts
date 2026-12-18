@@ -1,4 +1,5 @@
 import { effect, inject, Injectable, signal } from '@angular/core';
+import { AppBuys } from './app-buys';
 import { GoldMiniContract } from './models';
 import { SessionStore } from './session.store';
 import { canUseLegacy } from './user-store';
@@ -77,6 +78,7 @@ export class AngelService {
   readonly orderNote = signal<string | null>(null);
   readonly balance = signal<number | null>(null);
   private readonly sessionStore = inject(SessionStore);
+  private readonly appBuys = inject(AppBuys);
   readonly clientCode = signal('');
   readonly apiKey = signal('');
   readonly brokerPin = signal('');
@@ -333,17 +335,30 @@ export class AngelService {
   }
 
   async sendOrder(contract: GoldMiniContract, side: 'BUY' | 'SELL', lots: number): Promise<void> {
+    const quantity = Math.max(1, Math.round(lots)) * Math.max(1, contract.lotSize);
+    await this.submitOrder(contract.symbol, contract.token, side, quantity);
+  }
+
+  async sellPosition(row: AngelPosition, units: number): Promise<void> {
+    const quantity = Math.max(1, Math.round(units));
+    const confirmed = window.confirm(
+      `SELL ${row.symbol} as a market order, ${quantity} units? This is sent to Angel One.`
+    );
+    if (!confirmed) return;
+    await this.submitOrder(row.symbol, row.token, 'SELL', quantity);
+  }
+
+  private async submitOrder(symbol: string, token: string, side: 'BUY' | 'SELL', quantity: number): Promise<void> {
     const session = this.session;
     if (!session) throw new Error('Connect to Angel One first.');
-    const quantity = Math.max(1, Math.round(lots)) * Math.max(1, contract.lotSize);
     this.orderNote.set(null);
     const body = await angelFetch<OrderBody>(ORDER_URL, {
       method: 'POST',
       headers: headers(session.apiKey, session.jwt),
       body: JSON.stringify({
         variety: 'NORMAL',
-        tradingsymbol: contract.symbol,
-        symboltoken: contract.token,
+        tradingsymbol: symbol,
+        symboltoken: token,
         transactiontype: side,
         exchange: 'MCX',
         ordertype: 'MARKET',
@@ -356,6 +371,7 @@ export class AngelService {
       })
     });
     if (!body.status) throw new Error(body.message || 'The order was rejected.');
+    this.appBuys.note(token, symbol, side, quantity);
     const orderId = body.data?.orderid || body.data?.orderId || '';
     this.orderNote.set(orderId ? `${side} sent. Order ${orderId}.` : `${side} sent.`);
   }

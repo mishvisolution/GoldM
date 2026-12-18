@@ -4,6 +4,7 @@ import { ActivatedRoute } from '@angular/router';
 import { AngelService, PriceBar } from '../../core/angel.service';
 import { errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
+import { DeskLock } from '../../core/desk-lock';
 import { currentUserId, readUserItem, writeUserItem } from '../../core/user-store';
 import { decideLot, emptyPlan, LotPlan } from '../../core/lot-plan';
 import { MarketService } from '../../core/market.service';
@@ -45,6 +46,7 @@ interface StrikeBoard {
 export class AngelPage implements OnInit, OnDestroy {
   private readonly market = inject(MarketService);
   private readonly auth = inject(AuthService);
+  private readonly desk = inject(DeskLock);
   private readonly route = inject(ActivatedRoute);
   readonly angel = inject(AngelService);
   readonly trade = inject(TradeSettings);
@@ -101,6 +103,8 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.desk.trading.set(false);
+    window.goldm?.setStrikeBusy(this.popup() ? false : this.desk.live());
     this.feedStop?.();
     this.angel.pause();
   }
@@ -144,6 +148,7 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   chooseCommodity(event: Event): void {
+    if (this.liveLocked()) return;
     const code = (event.target as HTMLSelectElement).value;
     if (!code || code === this.commodity()) return;
     this.commodity.set(code);
@@ -160,6 +165,7 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   chooseExpiry(event: Event): void {
+    if (this.liveLocked()) return;
     this.expiry.set((event.target as HTMLSelectElement).value);
     this.applyExpiry();
   }
@@ -236,6 +242,10 @@ export class AngelPage implements OnInit, OnDestroy {
     return this.auth.user()?.liveTrading === true;
   }
 
+  liveLocked(): boolean {
+    return this.liveTrading() && this.boards().some((board) => board.trading);
+  }
+
   startTrading(board: StrikeBoard): void {
     if (this.liveTrading()) {
       if (!this.angel.connected()) {
@@ -262,12 +272,12 @@ export class AngelPage implements OnInit, OnDestroy {
       seenLoss: this.trade.lossPercent(),
       view: { scenario: 'S1', note: 'S1. Waiting for the first Sell price.', realized: 0 }
     });
-    this.holdWindow(true);
+    this.holdWindow();
   }
 
   stopTrading(board: StrikeBoard): void {
     this.patch(board.key, { trading: false });
-    this.holdWindow(false);
+    this.holdWindow();
   }
 
   closeBoard(board: StrikeBoard): void {
@@ -281,6 +291,7 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   popBoard(board: StrikeBoard): void {
+    if (board.trading) return;
     const request = {
       strike: board.strike,
       side: board.side,
@@ -325,7 +336,7 @@ export class AngelPage implements OnInit, OnDestroy {
 
   async order(contract: GoldMiniContract | null, side: 'BUY' | 'SELL', event: Event): Promise<void> {
     event.stopPropagation();
-    if (!contract || this.ordering()) return;
+    if (this.liveLocked() || !contract || this.ordering()) return;
     this.ordering.set(`${contract.token}-${side}`);
     this.error.set(null);
     try {
@@ -405,9 +416,11 @@ export class AngelPage implements OnInit, OnDestroy {
     }
   }
 
-  private holdWindow(trading: boolean): void {
-    if (!this.popup()) return;
-    window.goldm?.setStrikeBusy(trading);
+  private holdWindow(): void {
+    const trading = this.boards().some((board) => board.trading);
+    const live = trading && this.liveTrading();
+    this.desk.trading.set(live);
+    window.goldm?.setStrikeBusy(this.popup() ? trading : this.desk.live());
   }
 
   private openFocused(strike: number, side: 'CE' | 'PE', chart: 'candle' | 'line'): void {

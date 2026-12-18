@@ -1,6 +1,8 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, inject, input, OnDestroy, OnInit, output, signal } from '@angular/core';
+import { AppBuys } from '../../core/app-buys';
 import { AngelPosition, AngelService } from '../../core/angel.service';
+import { DeskLock } from '../../core/desk-lock';
 
 @Component({
   selector: 'app-positions',
@@ -12,8 +14,11 @@ export class PositionsPage implements OnInit, OnDestroy {
   readonly docked = input(false);
   readonly hide = output<void>();
   readonly angel = inject(AngelService);
+  private readonly buys = inject(AppBuys);
+  private readonly desk = inject(DeskLock);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
+  readonly selling = signal('');
   readonly rows = signal<AngelPosition[]>([]);
   readonly updatedAt = signal<Date | null>(null);
   readonly openCount = computed(() => this.rows().filter((row) => row.netQty !== 0).length);
@@ -40,12 +45,36 @@ export class PositionsPage implements OnInit, OnDestroy {
     if (showSpinner) this.loading.set(true);
     this.error.set(null);
     try {
-      this.rows.set(await this.angel.positions());
+      const rows = await this.angel.positions();
+      this.rows.set(rows);
+      const open = new Set(rows.filter((row) => row.netQty > 0).map((row) => row.token));
+      this.buys.retainOpen(open);
+      this.desk.holding.set(this.buys.hasQty());
       this.updatedAt.set(new Date());
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Positions could not be loaded.');
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  appQty(row: AngelPosition): number {
+    return this.buys.qtyFor(row.token);
+  }
+
+  async sell(row: AngelPosition): Promise<void> {
+    if (this.selling() || row.netQty <= 0) return;
+    const ours = this.appQty(row);
+    const units = ours > 0 ? Math.min(ours, row.netQty) : row.netQty;
+    this.selling.set(row.token);
+    this.error.set(null);
+    try {
+      await this.angel.sellPosition(row, units);
+      await this.reload(false);
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'The sell could not be sent.');
+    } finally {
+      this.selling.set('');
     }
   }
 }

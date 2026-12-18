@@ -1,7 +1,9 @@
-import { Component, effect, inject, OnInit, signal } from '@angular/core';
+import { Component, effect, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
+import { AppBuys } from '../../core/app-buys';
+import { DeskLock } from '../../core/desk-lock';
 import { errorMessage } from '../../core/api';
 import { AngelService } from '../../core/angel.service';
 import { TrackingService } from '../../core/tracking.service';
@@ -14,8 +16,10 @@ import { PositionsPage } from '../positions/positions';
   imports: [RouterOutlet, RouterLink, RouterLinkActive, PositionsPage],
   templateUrl: './shell.html'
 })
-export class ShellPage implements OnInit {
+export class ShellPage implements OnInit, OnDestroy {
   readonly auth = inject(AuthService);
+  readonly desk = inject(DeskLock);
+  private readonly buys = inject(AppBuys);
   private readonly router = inject(Router);
   private readonly angel = inject(AngelService);
   readonly tracking = inject(TrackingService);
@@ -39,6 +43,7 @@ export class ShellPage implements OnInit {
   readonly accountError = signal<string | null>(null);
   readonly settingsTab = signal<'angel' | 'account' | 'trade'>('angel');
   private seenUser: number | null | undefined = undefined;
+  private lotTimer: number | null = null;
 
   constructor() {
     effect(() => {
@@ -51,7 +56,15 @@ export class ShellPage implements OnInit {
       this.accountNote.set('');
       this.accountError.set(null);
       this.positionsOpen.set(false);
+      this.syncHolding(false);
     });
+    effect(() => {
+      window.goldm?.setStrikeBusy(this.desk.live());
+    });
+  }
+
+  ngOnDestroy(): void {
+    if (this.lotTimer != null) window.clearInterval(this.lotTimer);
   }
 
   ngOnInit(): void {
@@ -73,6 +86,9 @@ export class ShellPage implements OnInit {
     });
     void this.auth.refresh().then(() => this.pullAccount()).catch(() => this.pullAccount());
     this.pullAngel();
+    this.syncHolding(false);
+    void this.syncLots();
+    this.lotTimer = window.setInterval(() => void this.syncLots(), 5000);
   }
 
   isAdmin(): boolean {
@@ -84,6 +100,10 @@ export class ShellPage implements OnInit {
   }
 
   togglePositions(): void {
+    if (this.desk.trading()) {
+      this.positionsOpen.update((open) => !open);
+      return;
+    }
     const open = !this.positionsOpen();
     this.positionsOpen.set(open);
     if (open && !this.router.url.startsWith('/angel')) {
@@ -179,7 +199,40 @@ export class ShellPage implements OnInit {
     window.goldm?.minimizeWindow();
   }
 
+  keepTrading(event: Event): void {
+    if (!this.desk.live()) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('.nav-positions')) return;
+    if (!this.desk.trading() && target?.closest('.nav-market')) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  private syncHolding(flatKnown: boolean): void {
+    this.desk.holding.set(!flatKnown && this.buys.hasQty());
+  }
+
+  private async syncLots(): Promise<void> {
+    if (!this.buys.hasQty()) {
+      this.desk.holding.set(false);
+      return;
+    }
+    if (!this.angel.connected()) {
+      this.desk.holding.set(true);
+      return;
+    }
+    try {
+      const rows = await this.angel.positions();
+      const open = new Set(rows.filter((row) => row.netQty > 0).map((row) => row.token));
+      this.buys.retainOpen(open);
+      this.desk.holding.set(this.buys.hasQty());
+    } catch {
+      this.desk.holding.set(this.buys.hasQty());
+    }
+  }
+
   zoom(event?: Event): void {
+    if (this.desk.live()) return;
     const target = event?.target as HTMLElement | undefined;
     if (target?.closest('button, a, input, label, select')) return;
     window.goldm?.endDrag();
@@ -211,10 +264,12 @@ export class ShellPage implements OnInit {
   }
 
   closeApp(): void {
+    if (this.desk.live()) return;
     window.goldm?.closeWindow();
   }
 
   signOut(): void {
+    if (this.desk.live()) return;
     this.tracking.stop();
     this.angel.disconnect();
     void window.goldm?.closePrivateWindows?.();

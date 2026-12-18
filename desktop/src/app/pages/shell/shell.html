@@ -5,7 +5,7 @@
 } @else {
 <div class="app-frame">
   <header class="topbar" (pointerdown)="titleDown($event)" (pointerup)="titleUp()" (dblclick)="zoom($event)">
-    <a class="brand" routerLink="/dashboard">
+    <a class="brand" routerLink="/dashboard" [class.is-locked]="desk.live()" (click)="keepTrading($event)">
       <span class="brand-mark">G</span>
       <span class="brand-copy">
         <span class="brand-kicker">Desktop</span>
@@ -13,7 +13,7 @@
       </span>
     </a>
 
-    <nav class="side-nav top-nav">
+    <nav class="side-nav top-nav" [class.is-locked]="desk.trading()" [class.is-holding]="desk.holding() && !desk.trading()" [attr.title]="desk.live() ? desk.reason() : null" (click)="keepTrading($event)">
       <a routerLink="/dashboard" routerLinkActive="is-active">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M7 15l4-4 3 2 5-6"/></svg>
         Dashboard
@@ -28,7 +28,7 @@
           Users
         </a>
       }
-      <a routerLink="/angel" routerLinkActive="is-active">
+      <a class="nav-market" routerLink="/angel" routerLinkActive="is-active">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 6.6H21l-5.5 4 2.1 6.4L12 16.8 6.4 20l2.1-6.4L3 9.6h6.8z"/></svg>
         Market
       </a>
@@ -42,12 +42,12 @@
 
     <div class="topbar-actions">
       <div class="top-user">
-        <button type="button" (click)="signOut()">Sign out</button>
+        <button type="button" [disabled]="desk.live()" (click)="signOut()">Sign out</button>
       </div>
       <div class="win-controls">
         <button type="button" (click)="minimize()" aria-label="Minimize">–</button>
-        <button type="button" (click)="zoom()" aria-label="Full width">{{ fullWidth() ? '❐' : '□' }}</button>
-        <button type="button" (click)="closeApp()" aria-label="Close">×</button>
+        <button type="button" [disabled]="desk.live()" (click)="zoom()" aria-label="Full width">{{ fullWidth() ? '❐' : '□' }}</button>
+        <button type="button" [disabled]="desk.live()" [attr.title]="desk.live() ? desk.reason() : 'Close'" (click)="closeApp()" aria-label="Close">×</button>
       </div>
     </div>
   </header>

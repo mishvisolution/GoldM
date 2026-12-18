@@ -6,7 +6,7 @@
       <strong>Client</strong>
       <span class="status-pill" [class.is-live]="angel.connected()">{{ angel.connected() ? angel.status() : 'Signed out' }}</span>
       @if (angel.connected()) {
-        <button type="button" class="ghost-btn" (click)="angel.disconnect()">Sign out</button>
+        <button type="button" class="ghost-btn" [disabled]="liveLocked()" (click)="angel.disconnect()">Sign out</button>
       } @else {
         <button type="button" class="lot-apply" (click)="connect()">Connect</button>
       }
@@ -42,7 +42,7 @@
     <section class="angel-market">
     <label class="commodity-filter">
       Commodity
-      <select #commodityPick (change)="chooseCommodity($event)">
+      <select #commodityPick [disabled]="liveLocked()" (change)="chooseCommodity($event)">
         @for (item of commodities(); track item.code) {
           <option [value]="item.code" [selected]="item.code === commodity()">{{ item.name }}</option>
         }
@@ -51,7 +51,7 @@
     <div class="angel-filters">
       <label>
         Expiry
-        <select (change)="chooseExpiry($event)">
+        <select [disabled]="liveLocked()" (change)="chooseExpiry($event)">
           @for (item of expiries(); track item) {
             <option [value]="item" [selected]="item === expiry()">{{ expiryLabel(item) }}</option>
           }
@@ -121,11 +121,11 @@
             <div class="board-actions">
               <button type="button" [class.is-on]="board.chart === 'candle'" (click)="setChart(board, 'candle')">Candle</button>
               <button type="button" [class.is-on]="board.chart === 'line'" (click)="setChart(board, 'line')">Line</button>
-              <button type="button" class="angel-live-buy" [disabled]="!angel.connected() || !contractOf(board)" (click)="order(contractOf(board), 'BUY', $event)">
+              <button type="button" class="angel-live-buy" [disabled]="!angel.connected() || !contractOf(board) || (liveTrading() && board.trading)" [attr.title]="liveTrading() && board.trading ? 'Stop trading before a manual buy' : null" (click)="order(contractOf(board), 'BUY', $event)">
                 Buy @ {{ quote(contractOf(board), 'buy') == null ? '—' : (quote(contractOf(board), 'buy') | number:'1.2-2') }}
               </button>
               <span class="angel-live-qty">{{ lots() }}</span>
-              <button type="button" class="angel-live-sell" [disabled]="!angel.connected() || !contractOf(board)" (click)="order(contractOf(board), 'SELL', $event)">
+              <button type="button" class="angel-live-sell" [disabled]="!angel.connected() || !contractOf(board) || (liveTrading() && board.trading)" [attr.title]="liveTrading() && board.trading ? 'Stop trading before a manual sell' : null" (click)="order(contractOf(board), 'SELL', $event)">
                 Sell @ {{ quote(contractOf(board), 'sell') == null ? '—' : (quote(contractOf(board), 'sell') | number:'1.2-2') }}
               </button>
               <button type="button" class="trade-start" [class.is-on]="board.trading" [disabled]="board.trading" (click)="startTrading(board)">Start</button>
@@ -136,7 +136,7 @@
               <strong>{{ boardPrice(board) == null ? '—' : (boardPrice(board) | number:'1.2-2') }}</strong>
             </div>
             @if (!popup()) {
-              <button type="button" (click)="popBoard(board)">Window</button>
+              <button type="button" [disabled]="board.trading" (click)="popBoard(board)">Window</button>
             }
             <button type="button" class="board-close" [disabled]="board.trading" [attr.title]="board.trading ? 'Stop trading before closing' : 'Close'" (click)="closeBoard(board)" aria-label="Close">×</button>
           </div>

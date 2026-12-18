@@ -154,6 +154,9 @@ function createMain() {
 
   mainWindow.setAlwaysOnTop(true, 'floating');
   mainWindow.loadURL(DEV_URL);
+  mainWindow.on('close', (closeEvent) => {
+    if (mainWindow && strikeBusy.has(mainWindow.webContents.id)) closeEvent.preventDefault();
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -754,6 +757,12 @@ ipcMain.on('publish-strike', (_event, feed) => {
 ipcMain.on('strike-busy', (event, trading) => {
   if (trading) strikeBusy.add(event.sender.id);
   else strikeBusy.delete(event.sender.id);
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isDestroyed()) return;
+  const busy = strikeBusy.has(event.sender.id);
+  win.setClosable(!busy);
+  win.setMaximizable(!busy);
+  win.setMinimizable(true);
 });
 
 ipcMain.on('window-close', (event) => {

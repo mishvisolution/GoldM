@@ -85,6 +85,7 @@
                 <th>Realised</th>
                 <th>Unrealised</th>
                 <th>P&amp;L</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -114,6 +115,14 @@
                   <td [class.up]="row.realised > 0" [class.down]="row.realised < 0">{{ row.realised | number:'1.2-2' }}</td>
                   <td [class.up]="row.unrealised > 0" [class.down]="row.unrealised < 0">{{ row.unrealised | number:'1.2-2' }}</td>
                   <td [class.up]="row.pnl > 0" [class.down]="row.pnl < 0">{{ row.pnl | number:'1.2-2' }}</td>
+                  <td>
+                    @if (appQty(row) > 0) {
+                      <span class="hold-pill">GoldM</span>
+                    }
+                    @if (row.netQty > 0) {
+                      <button type="button" class="position-sell" [disabled]="selling() === row.token" (click)="sell(row)">Sell</button>
+                    }
+                  </td>
                 </tr>
               }
             </tbody>

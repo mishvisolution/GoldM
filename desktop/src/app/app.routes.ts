@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth.guard';
+import { leaveLiveTrade } from './core/desk-lock';
 
 export const routes: Routes = [
   {
@@ -19,6 +20,7 @@ export const routes: Routes = [
   {
     path: 'strike',
     canActivate: [authGuard],
+    canDeactivate: [leaveLiveTrade],
     loadComponent: () => import('./pages/angel/angel').then((m) => m.AngelPage)
   },
   {
@@ -41,6 +43,7 @@ export const routes: Routes = [
       },
       {
         path: 'angel',
+        canDeactivate: [leaveLiveTrade],
         loadComponent: () => import('./pages/angel/angel').then((m) => m.AngelPage)
       },
       {
