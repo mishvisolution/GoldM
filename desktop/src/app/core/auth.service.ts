@@ -35,6 +35,14 @@ export class AuthService {
     return firstValueFrom(this.http.put<{ clientCode: string; apiKey: string; pin: string }>(`${API_BASE}/api/auth/angel`, body));
   }
 
+  tradeSettings(): Promise<TradeSettingsBody> {
+    return firstValueFrom(this.http.get<TradeSettingsBody>(`${API_BASE}/api/auth/trade`));
+  }
+
+  saveTradeSettings(body: TradeSettingsBody): Promise<TradeSettingsBody> {
+    return firstValueFrom(this.http.put<TradeSettingsBody>(`${API_BASE}/api/auth/trade`, body));
+  }
+
   saveProfile(body: { displayName: string; email: string; phone: string; pin: string }): Promise<UserProfile> {
     return firstValueFrom(this.http.put<UserProfile>(`${API_BASE}/api/auth/me`, body)).then((user) => {
       const token = this.session.token();
@@ -80,4 +88,20 @@ export class AuthService {
   signOut(): void {
     this.session.clear();
   }
+}
+
+export interface TradeSettingsBody {
+  saved: boolean;
+  lotSize: number;
+  profitPercent: number;
+  lossPercent: number;
+  minutes: number;
+  lotSize2: number;
+  profit2Percent: number;
+  loss2Percent: number;
+  minutes2: number;
+  lotSize3: number;
+  profit3Percent: number;
+  loss3Percent: number;
+  minutes3: number;
 }

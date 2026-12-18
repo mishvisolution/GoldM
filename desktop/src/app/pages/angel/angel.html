@@ -144,33 +144,43 @@
           </div>
           <div class="strike-board-body">
             <div class="strike-chart">
-              <span>Last hour</span>
+              <div class="chart-range">
+                <button type="button" [class.is-on]="board.range === 'hour'" (click)="setRange(board, 'hour')">Last hour</button>
+                <button type="button" [class.is-on]="board.range === 'day'" (click)="setRange(board, 'day')">Last day</button>
+              </div>
               @if (board.chartLoading) {
                 <p class="muted">Loading the 5-minute chart…</p>
               } @else if (board.chartError) {
                 <p class="form-error">{{ board.chartError }}</p>
               }
               @if (board.bars.length && board.chart === 'candle') {
-                <app-price-chart [bars]="board.bars" [livePrice]="boardPrice(board)" [buyPrice]="quote(contractOf(board), 'buy')" [sellPrice]="quote(contractOf(board), 'sell')" mode="candle" />
+                <app-price-chart [bars]="board.bars" [livePrice]="boardPrice(board)" [buyPrice]="quote(contractOf(board), 'buy')" [sellPrice]="quote(contractOf(board), 'sell')" [span]="board.range" mode="candle" />
               } @else if (board.bars.length) {
-                <app-price-chart [bars]="board.bars" [livePrice]="boardPrice(board)" mode="line" />
+                <app-price-chart [bars]="board.bars" [livePrice]="boardPrice(board)" [span]="board.range" mode="line" />
               }
             </div>
             <div class="strike-trade">
-              <div class="settings-fields">
-                <label>
-                  Lot size
-                  <input type="number" min="0" step="1" [value]="trade.lotSize()" (input)="setLot($event)" />
-                </label>
-                <label>
-                  Profit %
-                  <input type="number" min="0" step="0.1" [value]="trade.profitPercent()" (input)="setProfit($event)" />
-                </label>
-                <label>
-                  Loss %
-                  <input type="number" min="0" step="0.1" [value]="trade.lossPercent()" (input)="setLoss($event)" />
-                </label>
-              </div>
+              <section class="strike-panel" [class.is-collapsed]="!filtersShown(board)">
+                <div class="strike-panel-head">
+                  <span>Filters</span>
+                  <button type="button" (click)="toggleFilters(board)">{{ filtersShown(board) ? 'Hide' : 'Show' }}</button>
+                </div>
+                @if (filtersShown(board)) {
+                  <div class="strike-filters">
+                    @for (row of filterRows; track $index) {
+                      <div class="settings-fields strike-filter-row">
+                        @for (field of row; track field.key) {
+                          <label>
+                            {{ field.label }}
+                            <input type="number" min="0" [step]="field.step" [value]="strikeValue(board, field.key)" (input)="setBoardFilter(board, field.key, $event)" />
+                          </label>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </section>
+              <section class="strike-panel">
               <div class="plan-head">
                 <h2>{{ board.view.scenario }}</h2>
                 <strong [class.up]="board.view.realized > 0" [class.down]="board.view.realized < 0">{{ board.view.realized | number:'1.2-2' }}</strong>
@@ -204,7 +214,12 @@
                           <td>{{ round.at | date:'HH:mm:ss' }}</td>
                           <td>{{ round.buyPrice | number:'1.2-2' }}</td>
                           <td>{{ round.sellPrice | number:'1.2-2' }}</td>
-                          <td><span class="hold-pill" [class.is-sold]="round.status === 'Sold'">{{ round.status }}</span></td>
+                          <td>
+                            <span class="hold-pill" [class.is-sold]="round.status === 'Sold'">{{ round.status }}</span>
+                            @if (round.status === 'Hold') {
+                              <button type="button" class="round-sell" [disabled]="isSending(board.key)" (click)="sellHeld(board)">Sell</button>
+                            }
+                          </td>
                           <td [class.up]="round.profit > 0" [class.down]="round.profit < 0">{{ round.profit | number:'1.2-2' }}</td>
                         </tr>
                       }
@@ -212,6 +227,7 @@
                   </table>
                 </div>
               }
+              </section>
             </div>
           </div>
         </article>

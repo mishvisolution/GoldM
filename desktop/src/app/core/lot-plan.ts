@@ -1,6 +1,31 @@
 export interface OpenLot {
   price: number;
   lots: number;
+  at?: number;
+}
+
+export interface TradeWindow {
+  profit: number;
+  loss: number;
+  minutes: number;
+}
+
+export type FilterStep = 'filter1' | 'filter2' | 'filter3' | 'exit';
+
+export function filterStep(elapsedMs: number, windows: TradeWindow[]): FilterStep {
+  const names: FilterStep[] = ['filter1', 'filter2', 'filter3'];
+  let cursor = 0;
+  for (let index = 0; index < names.length; index++) {
+    const span = Math.max(0, windows[index]?.minutes ?? 0) * 60 * 1000;
+    if (elapsedMs < cursor + span) return names[index];
+    cursor += span;
+  }
+  return 'exit';
+}
+
+export function newBuysClosed(now = new Date()): boolean {
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return minutes >= 23 * 60 + 35 || minutes < 9 * 60;
 }
 
 export interface LotPlan {
@@ -42,12 +67,27 @@ export function emptyPlan(): LotPlan {
   return { open: null, lastSell: null, realized: 0, scenario: 'S1' };
 }
 
-export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number, profitPercent = 2.5, lossPercent = 2.5): LotDecision {
+export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number, profitPercent = 2.5, lossPercent = 2.5, exitNow = false): LotDecision {
   if (!(buy > 0) || !(sell > 0) || !(buy > sell)) {
     return result(plan, 'hold', 0, 0, null, 'S0', 'Waiting for a normal Buy and Sell quote.', plan.lastSell);
   }
 
   const previous = plan.lastSell;
+
+  if (plan.open && exitNow) {
+    const profit = round((sell - plan.open.price) * plan.open.lots);
+    return result(
+      plan,
+      'sell',
+      sell,
+      plan.open.lots,
+      profit,
+      'S6',
+      `The three filters are finished. Sell at the current price ${round(sell)}.`,
+      sell,
+      round(plan.realized + profit)
+    );
+  }
 
   if (plan.open) {
     const profit = round((sell - plan.open.price) * plan.open.lots);
@@ -106,6 +146,9 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
   if (sell > previous && !(lots > 0)) {
     return result(plan, 'hold', sell, 0, null, 'S7', `Sell price rose from ${round(previous)} to ${round(sell)}. Set a lot size to buy.`, sell);
   }
+  if (sell > previous && newBuysClosed()) {
+    return result(plan, 'hold', sell, 0, null, 'S2', `Sell price rose from ${round(previous)} to ${round(sell)}. No new buy after 11:35 PM.`, sell);
+  }
   if (sell > previous) {
     return result(
       plan,
@@ -117,7 +160,7 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
       `Sell price rose from ${round(previous)} to ${round(sell)}. Buy ${showLots(lots)} lot at ${round(buy)}.`,
       sell,
       plan.realized,
-      { price: buy, lots }
+      { price: buy, lots, at: Date.now() }
     );
   }
   return result(

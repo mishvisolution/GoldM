@@ -21,6 +21,24 @@ public class AppUser
     public DateTime CreatedAt { get; set; }
 }
 
+public class UserTradeSetting
+{
+    public int UserId { get; set; }
+    public decimal LotSize { get; set; }
+    public decimal ProfitPercent { get; set; }
+    public decimal LossPercent { get; set; }
+    public decimal Minutes { get; set; }
+    public decimal LotSize2 { get; set; }
+    public decimal Profit2Percent { get; set; }
+    public decimal Loss2Percent { get; set; }
+    public decimal Minutes2 { get; set; }
+    public decimal LotSize3 { get; set; }
+    public decimal Profit3Percent { get; set; }
+    public decimal Loss3Percent { get; set; }
+    public decimal Minutes3 { get; set; }
+    public AppUser? User { get; set; }
+}
+
 public class CaptureRegion
 {
     public int RegionId { get; set; }

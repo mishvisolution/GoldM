@@ -1,4 +1,5 @@
 import { effect, inject, Injectable, computed, signal } from '@angular/core';
+import { AuthService, TradeSettingsBody } from './auth.service';
 import { SessionStore } from './session.store';
 import { readUserItem, writeUserItem } from './user-store';
 
@@ -11,6 +12,15 @@ interface StoredTradeSettings {
   marginRequired: number;
   profitPercent: number;
   lossPercent: number;
+  minutes: number;
+  lotSize2: number;
+  profit2Percent: number;
+  loss2Percent: number;
+  minutes2: number;
+  lotSize3: number;
+  profit3Percent: number;
+  loss3Percent: number;
+  minutes3: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -20,10 +30,21 @@ export class TradeSettings {
   readonly lotSize = signal(1);
   readonly profitPercent = signal(2.5);
   readonly lossPercent = signal(2.5);
+  readonly minutes = signal(0);
+  readonly lotSize2 = signal(1);
+  readonly profit2Percent = signal(2.5);
+  readonly loss2Percent = signal(2.5);
+  readonly minutes2 = signal(0);
+  readonly lotSize3 = signal(1);
+  readonly profit3Percent = signal(2.5);
+  readonly loss3Percent = signal(2.5);
+  readonly minutes3 = signal(0);
   readonly marginRequired = signal(0);
   readonly maxLot = computed(() => lotFromMargin(this.availableBalance(), this.marginRequired(), this.minLot()));
   private owner: number | null = null;
   private hydrating = true;
+  private loadTicket = 0;
+  private readonly auth = inject(AuthService);
 
   constructor() {
     const session = inject(SessionStore);
@@ -37,9 +58,19 @@ export class TradeSettings {
       this.lotSize.set(1);
       this.profitPercent.set(2.5);
       this.lossPercent.set(2.5);
+      this.minutes.set(0);
+      this.lotSize2.set(1);
+      this.profit2Percent.set(2.5);
+      this.loss2Percent.set(2.5);
+      this.minutes2.set(0);
+      this.lotSize3.set(1);
+      this.profit3Percent.set(2.5);
+      this.loss3Percent.set(2.5);
+      this.minutes3.set(0);
       this.marginRequired.set(0);
       this.applyStored(readStored(id));
       this.hydrating = false;
+      if (id != null) void this.loadAccount();
     });
     window.addEventListener('storage', (event) => {
       if (event.key !== `goldm_u_${this.owner ?? 0}_${STORAGE_NAME}`) return;
@@ -74,6 +105,106 @@ export class TradeSettings {
     this.persist();
   }
 
+  setMinutes(value: number): void {
+    this.minutes.set(clean(value));
+    this.persist();
+  }
+
+  setLotSize2(value: number): void {
+    this.lotSize2.set(clean(value));
+    this.persist();
+  }
+
+  setProfit2Percent(value: number): void {
+    this.profit2Percent.set(percent(value));
+    this.persist();
+  }
+
+  setLoss2Percent(value: number): void {
+    this.loss2Percent.set(percent(value));
+    this.persist();
+  }
+
+  setMinutes2(value: number): void {
+    this.minutes2.set(clean(value));
+    this.persist();
+  }
+
+  setLotSize3(value: number): void {
+    this.lotSize3.set(clean(value));
+    this.persist();
+  }
+
+  setProfit3Percent(value: number): void {
+    this.profit3Percent.set(percent(value));
+    this.persist();
+  }
+
+  setLoss3Percent(value: number): void {
+    this.loss3Percent.set(percent(value));
+    this.persist();
+  }
+
+  setMinutes3(value: number): void {
+    this.minutes3.set(clean(value));
+    this.persist();
+  }
+
+  async saveForUser(): Promise<void> {
+    const saved = await this.auth.saveTradeSettings({ saved: true, ...this.snapshot() });
+    this.hydrating = true;
+    this.applyAccount(saved);
+    this.hydrating = false;
+    this.persist();
+  }
+
+  private async loadAccount(): Promise<void> {
+    const ticket = ++this.loadTicket;
+    const owner = this.owner;
+    try {
+      const row = await this.auth.tradeSettings();
+      if (ticket !== this.loadTicket || owner !== this.owner || !row.saved) return;
+      this.hydrating = true;
+      this.applyAccount(row);
+      this.hydrating = false;
+      this.persist();
+    } catch {
+      // Keep the values already on this computer until Save succeeds.
+    }
+  }
+
+  private snapshot(): Omit<TradeSettingsBody, 'saved'> {
+    return {
+      lotSize: this.lotSize(),
+      profitPercent: this.profitPercent(),
+      lossPercent: this.lossPercent(),
+      minutes: this.minutes(),
+      lotSize2: this.lotSize2(),
+      profit2Percent: this.profit2Percent(),
+      loss2Percent: this.loss2Percent(),
+      minutes2: this.minutes2(),
+      lotSize3: this.lotSize3(),
+      profit3Percent: this.profit3Percent(),
+      loss3Percent: this.loss3Percent(),
+      minutes3: this.minutes3()
+    };
+  }
+
+  private applyAccount(row: TradeSettingsBody): void {
+    this.lotSize.set(clean(Number(row.lotSize)));
+    this.profitPercent.set(percent(Number(row.profitPercent)));
+    this.lossPercent.set(percent(Number(row.lossPercent)));
+    this.minutes.set(clean(Number(row.minutes)));
+    this.lotSize2.set(row.lotSize2 == null ? 1 : clean(Number(row.lotSize2)));
+    this.profit2Percent.set(row.profit2Percent == null ? 2.5 : percent(Number(row.profit2Percent)));
+    this.loss2Percent.set(row.loss2Percent == null ? 2.5 : percent(Number(row.loss2Percent)));
+    this.minutes2.set(clean(Number(row.minutes2)));
+    this.lotSize3.set(row.lotSize3 == null ? 1 : clean(Number(row.lotSize3)));
+    this.profit3Percent.set(row.profit3Percent == null ? 2.5 : percent(Number(row.profit3Percent)));
+    this.loss3Percent.set(row.loss3Percent == null ? 2.5 : percent(Number(row.loss3Percent)));
+    this.minutes3.set(clean(Number(row.minutes3)));
+  }
+
   setMarginRequired(value: number): void {
     this.marginRequired.set(clean(value));
     this.persist();
@@ -87,6 +218,15 @@ export class TradeSettings {
     this.marginRequired.set(stored.marginRequired);
     this.profitPercent.set(stored.profitPercent);
     this.lossPercent.set(stored.lossPercent);
+    this.minutes.set(stored.minutes);
+    this.lotSize2.set(stored.lotSize2);
+    this.profit2Percent.set(stored.profit2Percent);
+    this.loss2Percent.set(stored.loss2Percent);
+    this.minutes2.set(stored.minutes2);
+    this.lotSize3.set(stored.lotSize3);
+    this.profit3Percent.set(stored.profit3Percent);
+    this.loss3Percent.set(stored.loss3Percent);
+    this.minutes3.set(stored.minutes3);
   }
 
   private persist(): void {
@@ -96,7 +236,16 @@ export class TradeSettings {
       lotSize: this.lotSize(),
       marginRequired: this.marginRequired(),
       profitPercent: this.profitPercent(),
-      lossPercent: this.lossPercent()
+      lossPercent: this.lossPercent(),
+      minutes: this.minutes(),
+      lotSize2: this.lotSize2(),
+      profit2Percent: this.profit2Percent(),
+      loss2Percent: this.loss2Percent(),
+      minutes2: this.minutes2(),
+      lotSize3: this.lotSize3(),
+      profit3Percent: this.profit3Percent(),
+      loss3Percent: this.loss3Percent(),
+      minutes3: this.minutes3()
     };
     if (this.hydrating) return;
     writeUserItem(this.owner, STORAGE_NAME, JSON.stringify(payload));
@@ -132,7 +281,16 @@ function readStored(userId: number | null): StoredTradeSettings | null {
       lotSize: parsed.lotSize == null ? 1 : clean(Number(parsed.lotSize)),
       marginRequired: clean(Number(parsed.marginRequired)),
       profitPercent: parsed.profitPercent == null ? 2.5 : percent(Number(parsed.profitPercent)),
-      lossPercent: parsed.lossPercent == null ? 2.5 : percent(Number(parsed.lossPercent))
+      lossPercent: parsed.lossPercent == null ? 2.5 : percent(Number(parsed.lossPercent)),
+      minutes: parsed.minutes == null ? 0 : clean(Number(parsed.minutes)),
+      lotSize2: parsed.lotSize2 == null ? 1 : clean(Number(parsed.lotSize2)),
+      profit2Percent: parsed.profit2Percent == null ? 2.5 : percent(Number(parsed.profit2Percent)),
+      loss2Percent: parsed.loss2Percent == null ? 2.5 : percent(Number(parsed.loss2Percent)),
+      minutes2: parsed.minutes2 == null ? 0 : clean(Number(parsed.minutes2)),
+      lotSize3: parsed.lotSize3 == null ? 1 : clean(Number(parsed.lotSize3)),
+      profit3Percent: parsed.profit3Percent == null ? 2.5 : percent(Number(parsed.profit3Percent)),
+      loss3Percent: parsed.loss3Percent == null ? 2.5 : percent(Number(parsed.loss3Percent)),
+      minutes3: parsed.minutes3 == null ? 0 : clean(Number(parsed.minutes3))
     };
   } catch {
     return null;

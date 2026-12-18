@@ -9,6 +9,7 @@ import { PriceBar } from '../core/angel.service';
 export class PriceChart implements AfterViewInit, OnDestroy {
   readonly bars = input<PriceBar[]>([]);
   readonly mode = input<'candle' | 'line'>('candle');
+  readonly span = input<'hour' | 'day'>('hour');
   readonly livePrice = input<number | null>(null);
   readonly buyPrice = input<number | null>(null);
   readonly sellPrice = input<number | null>(null);
@@ -17,10 +18,10 @@ export class PriceChart implements AfterViewInit, OnDestroy {
   private series: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'> | null = null;
   private buyLine: IPriceLine | null = null;
   private sellLine: IPriceLine | null = null;
-  private fitted = 0;
+  private fitted = '';
 
   constructor() {
-    effect(() => this.draw(this.bars(), this.livePrice(), this.buyPrice(), this.sellPrice()));
+    effect(() => this.draw(this.bars(), this.livePrice(), this.buyPrice(), this.sellPrice(), this.span()));
   }
 
   ngAfterViewInit(): void {
@@ -50,14 +51,14 @@ export class PriceChart implements AfterViewInit, OnDestroy {
           wickDownColor: '#e11d48',
           priceLineVisible: true
         });
-    this.draw(this.bars(), this.livePrice(), this.buyPrice(), this.sellPrice());
+    this.draw(this.bars(), this.livePrice(), this.buyPrice(), this.sellPrice(), this.span());
   }
 
   ngOnDestroy(): void {
     this.chart?.remove();
   }
 
-  private draw(bars: PriceBar[], live: number | null, buy: number | null, sell: number | null): void {
+  private draw(bars: PriceBar[], live: number | null, buy: number | null, sell: number | null, span: 'hour' | 'day' = 'hour'): void {
     if (!this.series || !this.chart) return;
     const data = withLiveClose(bars, live);
     if (this.mode() === 'line') {
@@ -74,10 +75,11 @@ export class PriceChart implements AfterViewInit, OnDestroy {
         close: bar.close
       })));
     }
-    if (data.length && data.length !== this.fitted) {
-      this.fitted = data.length;
+    const fitKey = `${data.length}:${span}`;
+    if (data.length && fitKey !== this.fitted) {
+      this.fitted = fitKey;
       const last = data[data.length - 1].time;
-      const from = last - 3600;
+      const from = last - (span === 'day' ? 86400 : 3600);
       if (data[0].time < from) {
         this.chart.timeScale().setVisibleRange({ from: from as UTCTimestamp, to: last as UTCTimestamp });
       } else {

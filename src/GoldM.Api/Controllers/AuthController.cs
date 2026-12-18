@@ -141,6 +141,77 @@ public class AuthController(
         return Ok(AngelOf(user));
     }
 
+    [Authorize]
+    [HttpGet("trade")]
+    public async Task<ActionResult<TradeSettingsResponse>> Trade(CancellationToken cancellationToken)
+    {
+        var user = await CurrentAsync(cancellationToken);
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        var row = await db.UserTradeSettings.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.UserId == user.UserId, cancellationToken);
+        return Ok(row is null ? TradeSettingsResponse.Empty : TradeSettingsResponse.From(row));
+    }
+
+    [Authorize]
+    [HttpPut("trade")]
+    public async Task<ActionResult<TradeSettingsResponse>> SaveTrade([FromBody] SaveTradeSettingsRequest request, CancellationToken cancellationToken)
+    {
+        var user = await CurrentAsync(cancellationToken);
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        if (!TradeValuesOk(request))
+        {
+            return BadRequest(new { message = "Use zero or a positive number. Profit and loss stay at 100% or less." });
+        }
+
+        var row = await db.UserTradeSettings.FirstOrDefaultAsync(item => item.UserId == user.UserId, cancellationToken);
+        if (row is null)
+        {
+            row = new UserTradeSetting { UserId = user.UserId };
+            db.UserTradeSettings.Add(row);
+        }
+
+        row.LotSize = request.LotSize;
+        row.ProfitPercent = request.ProfitPercent;
+        row.LossPercent = request.LossPercent;
+        row.Minutes = request.Minutes;
+        row.LotSize2 = request.LotSize2;
+        row.Profit2Percent = request.Profit2Percent;
+        row.Loss2Percent = request.Loss2Percent;
+        row.Minutes2 = request.Minutes2;
+        row.LotSize3 = request.LotSize3;
+        row.Profit3Percent = request.Profit3Percent;
+        row.Loss3Percent = request.Loss3Percent;
+        row.Minutes3 = request.Minutes3;
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(TradeSettingsResponse.From(row));
+    }
+
+    private static bool TradeValuesOk(SaveTradeSettingsRequest request)
+    {
+        return Fits(request.LotSize, 100000)
+            && Fits(request.LotSize2, 100000)
+            && Fits(request.LotSize3, 100000)
+            && Fits(request.ProfitPercent, 100)
+            && Fits(request.Profit2Percent, 100)
+            && Fits(request.Profit3Percent, 100)
+            && Fits(request.LossPercent, 100)
+            && Fits(request.Loss2Percent, 100)
+            && Fits(request.Loss3Percent, 100)
+            && Fits(request.Minutes, 10000)
+            && Fits(request.Minutes2, 10000)
+            && Fits(request.Minutes3, 10000);
+    }
+
+    private static bool Fits(decimal value, decimal max) => value >= 0 && value <= max;
+
     private static AngelSettingsResponse AngelOf(AppUser user) =>
         new(user.AngelClientCode ?? "", user.AngelApiKey ?? "", user.AngelPin ?? "");
 
