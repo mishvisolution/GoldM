@@ -22,12 +22,14 @@ export class LoginPage implements OnInit {
   readonly submitting = signal(false);
   readonly error = signal<string | null>(null);
   readonly apiOnline = signal<boolean | null>(null);
+  readonly fullWidth = signal(false);
 
   ngOnInit(): void {
     if (this.session.token()) {
       void this.router.navigate(['/dashboard']);
       return;
     }
+    void window.goldm?.setWindowMode?.('login');
     void this.market.health().then(
       () => this.apiOnline.set(true),
       () => this.apiOnline.set(false)
@@ -75,6 +77,43 @@ export class LoginPage implements OnInit {
 
   text(event: Event): string {
     return (event.target as HTMLInputElement).value;
+  }
+
+  minimize(): void {
+    window.goldm?.minimizeWindow();
+  }
+
+  zoom(): void {
+    window.goldm?.endDrag();
+    void window.goldm?.zoomWindow().then((filled) => this.fullWidth.set(!!filled));
+  }
+
+  closeApp(): void {
+    window.goldm?.closeWindow();
+  }
+
+  titleDown(event: PointerEvent): void {
+    if (event.button !== 0 || event.detail > 1) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('button')) return;
+    const header = event.currentTarget as HTMLElement;
+    header.setPointerCapture(event.pointerId);
+    const startX = event.screenX;
+    const startY = event.screenY;
+    const move = (ev: PointerEvent) => {
+      window.goldm?.dragWindow(ev.screenX - startX, ev.screenY - startY);
+    };
+    const stop = () => {
+      header.removeEventListener('pointermove', move);
+      header.removeEventListener('pointerup', stop);
+      window.goldm?.endDrag();
+    };
+    header.addEventListener('pointermove', move);
+    header.addEventListener('pointerup', stop);
+  }
+
+  titleUp(): void {
+    window.goldm?.endDrag();
   }
 
   async submit(): Promise<void> {

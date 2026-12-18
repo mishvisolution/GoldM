@@ -9,32 +9,44 @@ namespace GoldM.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public class AuthController(GoldMDbContext db, JwtTokenService tokens, LoginAttemptTracker attempts) : ControllerBase
+public class AuthController(
+    GoldMDbContext db,
+    JwtTokenService tokens,
+    LoginAttemptTracker attempts,
+    ILogger<AuthController> logger,
+    IHostEnvironment environment) : ControllerBase
 {
+    private static readonly Lock LoginLogGate = new();
+
     [HttpPost("login")]
     public async Task<ActionResult<LoginResponse>> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
         var account = (request.Account ?? "").Trim();
         var pin = (request.Pin ?? "").Trim();
+        var rawMachine = request.MachineId ?? "";
+        var machine = MachineId.Normalize(rawMachine);
         if (account.Length < 2)
         {
+            LogLogin("rejected", account, machine, rawMachine, "account-missing");
             return BadRequest(new { message = "Enter your username or email." });
         }
 
         if (pin.Length != 4 || pin.Any(ch => !char.IsDigit(ch)))
         {
+            LogLogin("rejected", account, machine, rawMachine, "pin-format");
             return BadRequest(new { message = "Enter a 4-digit PIN." });
         }
 
-        var machine = MachineId.Normalize(request.MachineId);
         if (machine.Length == 0)
         {
+            LogLogin("rejected", account, machine, rawMachine, "machine-missing");
             return BadRequest(new { message = "Sign in from the GoldM app on this computer." });
         }
 
         var key = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
         if (!attempts.IsAllowed(key))
         {
+            LogLogin("rejected", account, machine, rawMachine, "rate-limited");
             return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "Too many attempts. Wait a minute and try again." });
         }
 
@@ -46,26 +58,25 @@ public class AuthController(GoldMDbContext db, JwtTokenService tokens, LoginAtte
         if (match is null)
         {
             attempts.RecordFailure(key);
+            var reason = named.Count == 0 ? "account-not-found" : "pin-rejected";
+            LogLogin("rejected", account, machine, rawMachine, reason);
             return Unauthorized(new { message = "That username, email, or MPIN is not valid." });
         }
 
         if (match.ExpiresOn is DateTime expires && expires.Date < DateTime.Today)
         {
+            LogLogin("rejected", account, machine, rawMachine, $"expired userId={match.UserId} expires={expires:yyyy-MM-dd}");
             return StatusCode(StatusCodes.Status403Forbidden, new { message = "This account has expired. An admin can extend the expiry date." });
         }
 
         if (!MachineId.Allows(match, machine))
         {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = "This account is linked to another computer. An admin can allow another computer." });
-        }
-
-        if (string.IsNullOrWhiteSpace(match.BoundMachineId) && !match.AllowMultipleDevices && !MachineId.IsAdmin(match))
-        {
-            match.BoundMachineId = machine;
-            await db.SaveChangesAsync(cancellationToken);
+            LogLogin("rejected", account, machine, rawMachine, $"machine-mismatch userId={match.UserId} bound={match.BoundMachineId} allowMultiple={match.AllowMultipleDevices}");
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "This account is linked to another computer. An admin can clear the MAC address or allow more than one computer." });
         }
 
         attempts.Reset(key);
+        LogLogin("accepted", account, machine, rawMachine, $"userId={match.UserId} role={match.Role} allowMultiple={match.AllowMultipleDevices} bound={match.BoundMachineId}");
         return Ok(new LoginResponse(tokens.Create(match), ToResponse(match)));
     }
 
@@ -157,6 +168,46 @@ public class AuthController(GoldMDbContext db, JwtTokenService tokens, LoginAtte
         }
 
         return await db.Users.FirstOrDefaultAsync(row => row.UserId == userId && row.IsActive, cancellationToken);
+    }
+
+    private void LogLogin(string result, string account, string machine, string rawMachine, string detail)
+    {
+        var remote = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
+        var client = Request.Headers["CF-Connecting-IP"].FirstOrDefault()
+            ?? Request.Headers["X-Forwarded-For"].FirstOrDefault()
+            ?? "";
+        logger.LogInformation(
+            "Login {Result} account {Account} machine {Machine} rawLength {RawLength} remote {Remote} client {Client} detail {Detail}",
+            result,
+            account,
+            machine,
+            rawMachine.Length,
+            remote,
+            client,
+            detail);
+
+        try
+        {
+            var dir = Path.Combine(environment.ContentRootPath, "logs");
+            Directory.CreateDirectory(dir);
+            var line = string.Join('\t',
+                DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                result,
+                "account=" + account,
+                "machine=" + machine,
+                "rawLength=" + rawMachine.Length,
+                "remote=" + remote,
+                "client=" + client,
+                detail);
+            lock (LoginLogGate)
+            {
+                System.IO.File.AppendAllText(Path.Combine(dir, "login.log"), line + Environment.NewLine);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Login log file could not be written.");
+        }
     }
 
     internal static UserResponse ToResponse(AppUser user) =>

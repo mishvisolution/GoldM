@@ -42,31 +42,47 @@ button, input { font: inherit; }
 a { color: var(--nav-active); text-decoration: none; }
 
 .login-page {
-  height: calc(100vh - 36px);
+  height: 100vh;
   min-height: 0;
-  margin: 18px;
+  margin: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.5rem;
+  flex-direction: column;
+  padding: 0 12px 12px;
   background:
     radial-gradient(circle at 18% 12%, rgba(212, 168, 74, 0.16), transparent 28%),
     radial-gradient(circle at 88% 88%, rgba(31, 78, 121, 0.12), transparent 32%),
     #e8edf5;
-  box-shadow: 0 0 16px rgba(15, 23, 42, 0.45);
-  overflow: auto;
+  overflow: hidden;
 }
+.login-chrome {
+  height: 36px;
+  flex: 0 0 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -12px;
+  padding: 0 6px 0 14px;
+  cursor: grab;
+  user-select: none;
+}
+.login-chrome-title {
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.login-chrome .win-controls button.is-close:hover { background: #fee2e2; color: #b91c1c; }
 
 .login-card {
   display: flex;
-  width: min(880px, 100%);
-  height: 520px;
-  min-height: 520px;
-  max-height: 520px;
-  border-radius: 1.35rem;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border-radius: 1.15rem;
   overflow: hidden;
   background: #fff;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.14);
 }
 
 .login-left {
@@ -798,9 +814,11 @@ tr.is-hold td { border-bottom-color: #fed7aa; }
 @media (max-width: 980px) {
   .workspace { flex-direction: column; }
   .settings { width: 100%; flex-basis: auto; max-height: 360px; }
-  .kpi-row, .dash-kpis, .user-grid, .split, .areas, .login-card { grid-template-columns: 1fr; display: grid; }
+  .kpi-row, .dash-kpis, .user-grid, .split, .areas { grid-template-columns: 1fr; display: grid; }
   .user-form-foot, .user-pager { flex-direction: column; align-items: stretch; }
-  .login-card { display: flex; flex-direction: column; height: auto; max-height: none; }
-  .login-left { flex-basis: auto; min-height: 168px; align-items: center; }
+}
+@media (max-width: 700px) {
+  .login-card { flex-direction: column; }
+  .login-left { flex-basis: auto; min-height: 140px; align-items: center; }
   .welcome-company { max-width: none; margin-bottom: 0.7rem; }
 }
