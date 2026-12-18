@@ -25,6 +25,9 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.PinSalt).HasMaxLength(100);
             entity.Property(x => x.Role).HasMaxLength(20);
             entity.Property(x => x.BoundMachineId).HasMaxLength(80);
+            entity.Property(x => x.AngelClientCode).HasMaxLength(40);
+            entity.Property(x => x.AngelApiKey).HasMaxLength(80);
+            entity.Property(x => x.AngelPin).HasMaxLength(40);
             entity.Property(x => x.ExpiresOn).HasColumnType("date");
         });
 

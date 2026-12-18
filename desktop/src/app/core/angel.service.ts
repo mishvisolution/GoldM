@@ -1,5 +1,6 @@
 import { effect, inject, Injectable, signal } from '@angular/core';
 import { AppBuys } from './app-buys';
+import { AuthService } from './auth.service';
 import { GoldMiniContract } from './models';
 import { SessionStore } from './session.store';
 import { canUseLegacy } from './user-store';
@@ -78,11 +79,13 @@ export class AngelService {
   readonly orderNote = signal<string | null>(null);
   readonly balance = signal<number | null>(null);
   private readonly sessionStore = inject(SessionStore);
+  private readonly auth = inject(AuthService);
   private readonly appBuys = inject(AppBuys);
   readonly clientCode = signal('');
   readonly apiKey = signal('');
   readonly brokerPin = signal('');
   private profileUser: number | null = null;
+  private loadTicket = 0;
 
   private session: AngelSession | null = null;
   private socket: WebSocket | null = null;
@@ -102,15 +105,11 @@ export class AngelService {
     effect(() => this.loadFor(this.sessionStore.user()?.userId ?? null));
   }
 
-  remember(clientCode: string, apiKey: string): void {
+  async saveDetails(clientCode: string, apiKey: string, pin: string): Promise<void> {
     this.clientCode.set(clientCode.trim());
     this.apiKey.set(apiKey.trim());
-    this.persist();
-  }
-
-  rememberPin(pin: string): void {
     this.brokerPin.set(pin.trim());
-    this.persist();
+    await this.persist();
   }
 
   private loadFor(userId: number | null): void {
@@ -124,34 +123,70 @@ export class AngelService {
       this.brokerPin.set('');
       return;
     }
-    const key = angelKey(userId);
-    let stored = readAngel(localStorage.getItem(key));
+    const ticket = ++this.loadTicket;
+    void this.readStored(userId).then((stored) => {
+      if (ticket !== this.loadTicket || this.profileUser !== userId) return;
+      this.clientCode.set(stored.clientCode);
+      this.apiKey.set(stored.apiKey);
+      this.brokerPin.set(stored.pin);
+    });
+  }
+
+  private async readStored(userId: number): Promise<{ clientCode: string; apiKey: string; pin: string }> {
+    const local = this.localCopy(userId);
+    try {
+      const stored = await this.auth.angelSettings();
+      if (stored.clientCode || stored.apiKey || stored.pin) {
+        this.clearLocal(userId);
+        return stored;
+      }
+    } catch {
+      if (local.clientCode || local.apiKey || local.pin) return local;
+      return { clientCode: '', apiKey: '', pin: '' };
+    }
+    if (local.clientCode || local.apiKey || local.pin) {
+      this.clientCode.set(local.clientCode);
+      this.apiKey.set(local.apiKey);
+      this.brokerPin.set(local.pin);
+      await this.persist();
+      return { clientCode: this.clientCode(), apiKey: this.apiKey(), pin: this.brokerPin() };
+    }
+    return { clientCode: '', apiKey: '', pin: '' };
+  }
+
+  private localCopy(userId: number): { clientCode: string; apiKey: string; pin: string } {
+    let stored = readAngel(localStorage.getItem(angelKey(userId)));
     if (!stored.clientCode && !stored.apiKey && !stored.pin && canUseLegacy(userId)) {
       stored = {
         clientCode: localStorage.getItem(CLIENT_KEY) ?? '',
         apiKey: localStorage.getItem(API_KEY) ?? '',
         pin: ''
       };
-      if (stored.clientCode || stored.apiKey) localStorage.setItem(key, JSON.stringify(stored));
     }
-    this.clientCode.set(stored.clientCode);
-    this.apiKey.set(stored.apiKey);
-    this.brokerPin.set(stored.pin);
+    return stored;
   }
 
-  private persist(): void {
+  private clearLocal(userId: number): void {
+    localStorage.removeItem(angelKey(userId));
+    if (canUseLegacy(userId)) {
+      localStorage.removeItem(CLIENT_KEY);
+      localStorage.removeItem(API_KEY);
+    }
+  }
+
+  private async persist(): Promise<void> {
     const userId = this.profileUser;
     if (userId == null) return;
-    localStorage.setItem(angelKey(userId), JSON.stringify({
+    await this.auth.saveAngelSettings({
       clientCode: this.clientCode(),
       apiKey: this.apiKey(),
       pin: this.brokerPin()
-    }));
+    });
+    this.clearLocal(userId);
   }
 
   async connect(clientCode: string, apiKey: string, pin: string, totp: string): Promise<void> {
-    this.remember(clientCode, apiKey);
-    this.rememberPin(pin);
+    await this.saveDetails(clientCode, apiKey, pin);
     this.status.set('Connecting');
     const body = await angelFetch<LoginBody>(LOGIN_URL, {
       method: 'POST',
@@ -257,8 +292,17 @@ export class AngelService {
   }
 
   ingest(prices: Record<string, number>, books: Record<string, DepthQuote>): void {
-    this.prices.set(prices ?? {});
-    this.books.set(books ?? {});
+    if (prices && Object.keys(prices).length) this.prices.update((current) => ({ ...current, ...prices }));
+    if (!books) return;
+    const incoming = Object.entries(books).filter(([, book]) => book?.buy != null || book?.sell != null);
+    if (!incoming.length) return;
+    this.books.update((current) => ({ ...current, ...Object.fromEntries(incoming) }));
+  }
+
+  prime(token: string, price: number | null, buy: number | null, sell: number | null): void {
+    if (!token) return;
+    if (price != null && price > 0) this.prices.update((current) => ({ ...current, [token]: price }));
+    if (buy != null || sell != null) this.books.update((current) => ({ ...current, [token]: { buy, sell } }));
   }
 
   disconnect(): void {

@@ -47,6 +47,16 @@ const strikeWindows = new Map();
 const strikeSessions = new Map();
 const strikeBusy = new Set();
 
+function liveContentsId(win) {
+  if (!win || win.isDestroyed()) return null;
+  try {
+    if (!win.webContents || win.webContents.isDestroyed()) return null;
+    return win.webContents.id;
+  } catch {
+    return null;
+  }
+}
+
 function showMain() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.show();
@@ -201,9 +211,10 @@ function createMain() {
   });
 
   mainWindow.setAlwaysOnTop(true, 'floating');
-  mainWindow.loadURL(DEV_URL);
+  mainWindow.loadURL(pageUrl());
+  const mainContentsId = liveContentsId(mainWindow);
   mainWindow.on('close', (closeEvent) => {
-    if (mainWindow && strikeBusy.has(mainWindow.webContents.id)) closeEvent.preventDefault();
+    if (mainContentsId != null && strikeBusy.has(mainContentsId)) closeEvent.preventDefault();
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -720,10 +731,19 @@ ipcMain.handle('open-strike', (event, payload) => {
   const side = payload?.side === 'PE' ? 'PE' : 'CE';
   const expiry = typeof payload?.expiry === 'string' ? payload.expiry.slice(0, 20) : '';
   const chart = payload?.chart === 'line' ? 'line' : 'candle';
+  const trading = payload?.trading === true;
   if (!Number.isFinite(strike) || strike <= 0 || !expiry) return false;
   const key = `${expiry}|${strike}|${side}`;
+  const params = new URLSearchParams({
+    strike: String(Math.round(strike)),
+    side,
+    expiry,
+    chart
+  });
+  if (trading) params.set('run', '1');
   const existing = strikeWindows.get(key);
   if (existing && !existing.isDestroyed()) {
+    if (trading) existing.loadURL(pageUrl(`strike?${params.toString()}`));
     existing.show();
     existing.focus();
     return true;
@@ -748,26 +768,25 @@ ipcMain.handle('open-strike', (event, payload) => {
     webPreferences: appWebPreferences({ backgroundThrottling: false })
   });
   win.setAlwaysOnTop(true, 'floating');
+  const contentsId = liveContentsId(win);
   const session = cleanStrikeSession(payload?.session);
-  if (session) strikeSessions.set(win.webContents.id, session);
-  const params = new URLSearchParams({
-    strike: String(Math.round(strike)),
-    side,
-    expiry,
-    chart
-  });
+  if (session && contentsId != null) strikeSessions.set(contentsId, session);
   win.loadURL(pageUrl(`strike?${params.toString()}`));
   win.webContents.on('did-finish-load', () => {
-    if (parent && !parent.isDestroyed() && !parent.webContents.isDestroyed()) {
+    if (!parent || parent.isDestroyed()) return;
+    try {
+      if (parent.webContents.isDestroyed()) return;
       parent.webContents.send('strike-refresh');
+    } catch {
+      // The main window can already be gone when the strike page finishes loading.
     }
   });
   win.on('close', (closeEvent) => {
-    if (strikeBusy.has(win.webContents.id)) closeEvent.preventDefault();
+    if (strikeBusy.has(contentsId)) closeEvent.preventDefault();
   });
   win.on('closed', () => {
-    strikeBusy.delete(win.webContents.id);
-    strikeSessions.delete(win.webContents.id);
+    strikeBusy.delete(contentsId);
+    strikeSessions.delete(contentsId);
     if (strikeWindows.get(key) === win) strikeWindows.delete(key);
   });
   strikeWindows.set(key, win);
@@ -777,12 +796,17 @@ ipcMain.handle('open-strike', (event, payload) => {
 });
 
 ipcMain.handle('close-private-windows', () => {
-  for (const win of strikeWindows.values()) {
-    if (!win.isDestroyed()) win.destroy();
+  for (const [key, win] of [...strikeWindows.entries()]) {
+    const id = liveContentsId(win);
+    if (id == null) {
+      strikeWindows.delete(key);
+      continue;
+    }
+    if (strikeBusy.has(id)) continue;
+    strikeSessions.delete(id);
+    strikeWindows.delete(key);
+    win.destroy();
   }
-  strikeWindows.clear();
-  strikeSessions.clear();
-  strikeBusy.clear();
   for (const name of Object.keys(popups)) {
     if (popups[name] && !popups[name].isDestroyed()) popups[name].destroy();
     delete popups[name];

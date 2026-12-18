@@ -104,6 +104,15 @@ public static class DatabaseBootstrap
         IF COL_LENGTH(N'dbo.Users', N'ExpiresOn') IS NULL
             ALTER TABLE dbo.Users ADD ExpiresOn DATE NULL;
 
+        IF COL_LENGTH(N'dbo.Users', N'AngelClientCode') IS NULL
+            ALTER TABLE dbo.Users ADD AngelClientCode NVARCHAR(40) NULL;
+
+        IF COL_LENGTH(N'dbo.Users', N'AngelApiKey') IS NULL
+            ALTER TABLE dbo.Users ADD AngelApiKey NVARCHAR(80) NULL;
+
+        IF COL_LENGTH(N'dbo.Users', N'AngelPin') IS NULL
+            ALTER TABLE dbo.Users ADD AngelPin NVARCHAR(40) NULL;
+
         EXEC(N'UPDATE dbo.Users SET Role = N''Admin'' WHERE UserName = N''admin'' AND Role <> N''Admin'';');
 
         IF OBJECT_ID(N'dbo.AppMigration', N'U') IS NULL

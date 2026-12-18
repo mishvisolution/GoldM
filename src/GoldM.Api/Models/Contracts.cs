@@ -17,6 +17,10 @@ public record UserResponse(
 
 public record SaveProfileRequest(string? DisplayName, string? Email, string? Phone, string? Pin);
 
+public record AngelSettingsResponse(string ClientCode, string ApiKey, string Pin);
+
+public record SaveAngelSettingsRequest(string? ClientCode, string? ApiKey, string? Pin);
+
 public record CreateUserRequest(
     string? DisplayName,
     string? UserName,

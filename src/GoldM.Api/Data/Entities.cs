@@ -13,6 +13,9 @@ public class AppUser
     public bool AllowMultipleDevices { get; set; }
     public bool LiveTrading { get; set; }
     public string? BoundMachineId { get; set; }
+    public string? AngelClientCode { get; set; }
+    public string? AngelApiKey { get; set; }
+    public string? AngelPin { get; set; }
     public bool IsActive { get; set; }
     public DateTime? ExpiresOn { get; set; }
     public DateTime CreatedAt { get; set; }

@@ -144,6 +144,7 @@ export interface StrikeWindowRequest {
   side: 'CE' | 'PE';
   expiry: string;
   chart: 'candle' | 'line';
+  trading?: boolean;
   session: StrikeWindowSession | null;
 }
 

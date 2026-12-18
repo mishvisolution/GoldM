@@ -14,11 +14,13 @@ export class DeskLock {
   }
 
   allows(url: string): boolean {
-    if (!this.live()) return true;
-    if (this.trading()) return false;
+    if (!this.holding()) return true;
     return url.startsWith('/angel') || url.startsWith('/positions');
   }
 }
 
-export const leaveLiveTrade: CanDeactivateFn<unknown> = (_component, _route, _state, next: RouterStateSnapshot) =>
-  inject(DeskLock).allows(next?.url ?? '');
+export const leaveLiveTrade: CanDeactivateFn<{ detachRunning?: () => void }> = (component, _route, _state, next: RouterStateSnapshot) => {
+  const url = next?.url ?? '';
+  if (!url.startsWith('/angel')) component?.detachRunning?.();
+  return inject(DeskLock).allows(url);
+};

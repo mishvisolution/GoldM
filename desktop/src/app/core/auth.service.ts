@@ -27,6 +27,14 @@ export class AuthService {
     this.session.set(token, user);
   }
 
+  angelSettings(): Promise<{ clientCode: string; apiKey: string; pin: string }> {
+    return firstValueFrom(this.http.get<{ clientCode: string; apiKey: string; pin: string }>(`${API_BASE}/api/auth/angel`));
+  }
+
+  saveAngelSettings(body: { clientCode: string; apiKey: string; pin: string }): Promise<{ clientCode: string; apiKey: string; pin: string }> {
+    return firstValueFrom(this.http.put<{ clientCode: string; apiKey: string; pin: string }>(`${API_BASE}/api/auth/angel`, body));
+  }
+
   saveProfile(body: { displayName: string; email: string; phone: string; pin: string }): Promise<UserProfile> {
     return firstValueFrom(this.http.put<UserProfile>(`${API_BASE}/api/auth/me`, body)).then((user) => {
       const token = this.session.token();

@@ -1,10 +1,11 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { AngelService, PriceBar } from '../../core/angel.service';
+import { AngelPosition, AngelService, PriceBar } from '../../core/angel.service';
 import { errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { DeskLock } from '../../core/desk-lock';
+import { RunningStrikes } from '../../core/running-strikes';
 import { currentUserId, readUserItem, writeUserItem } from '../../core/user-store';
 import { decideLot, emptyPlan, LotPlan } from '../../core/lot-plan';
 import { MarketService } from '../../core/market.service';
@@ -47,6 +48,7 @@ export class AngelPage implements OnInit, OnDestroy {
   private readonly market = inject(MarketService);
   private readonly auth = inject(AuthService);
   private readonly desk = inject(DeskLock);
+  private readonly running = inject(RunningStrikes);
   private readonly route = inject(ActivatedRoute);
   readonly angel = inject(AngelService);
   readonly trade = inject(TradeSettings);
@@ -66,6 +68,8 @@ export class AngelPage implements OnInit, OnDestroy {
   readonly pin = signal('');
   readonly totp = signal('');
   readonly strikeFilter = signal('');
+  readonly brokerLot = signal<AngelPosition | null>(null);
+  private rememberReady = false;
   readonly commodities = signal<Commodity[]>([]);
   readonly commodity = signal(readUserItem(currentUserId(), 'commodity') || 'GOLDM');
   readonly boards = signal<StrikeBoard[]>([]);
@@ -77,25 +81,42 @@ export class AngelPage implements OnInit, OnDestroy {
 
   constructor() {
     effect(() => this.followBoards());
+    effect(() => {
+      if (!this.popup() || !this.rememberReady) return;
+      const board = this.boards()[0];
+      const expiry = this.expiry();
+      if (!board || !expiry) return;
+      saveBoardState(expiry, board);
+    });
   }
 
   async ngOnInit(): Promise<void> {
     if (this.popup()) {
       const session = await window.goldm?.strikeSession();
-      if (session) this.angel.adopt(session);
+      if (session) {
+        this.angel.adopt(session);
+        this.angel.resume();
+      }
       this.feedStop = window.goldm?.onStrikeFeed((feed) => this.angel.ingest(feed.prices ?? {}, feed.books ?? {}));
       const expiry = this.route.snapshot.queryParamMap.get('expiry') ?? '';
       if (expiry) this.expiry.set(expiry);
+      void this.auth.refresh();
       await this.loadChain();
       const strike = Number(this.route.snapshot.queryParamMap.get('strike'));
       const side = this.route.snapshot.queryParamMap.get('side') === 'PE' ? 'PE' : 'CE';
       const chart = this.route.snapshot.queryParamMap.get('chart') === 'line' ? 'line' : 'candle';
       this.openFocused(strike, side, chart);
+      if (this.route.snapshot.queryParamMap.get('run') === '1') {
+        const board = this.boards()[0];
+        if (board && !board.trading) this.startTrading(board, true);
+      }
+      this.rememberReady = true;
       return;
     }
     this.feedStop = window.goldm?.onStrikeRefresh(() => {
       window.goldm?.publishStrike({ prices: this.angel.prices(), books: this.angel.books() });
     });
+    this.running.bind(() => this.detachRunning());
     this.pin.set(this.angel.brokerPin());
     void this.auth.refresh();
     void this.loadChain();
@@ -103,6 +124,10 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (!this.popup()) {
+      this.detachRunning();
+      this.running.unbind();
+    }
     this.desk.trading.set(false);
     window.goldm?.setStrikeBusy(this.popup() ? false : this.desk.live());
     this.feedStop?.();
@@ -148,7 +173,7 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   chooseCommodity(event: Event): void {
-    if (this.liveLocked()) return;
+    this.detachRunning();
     const code = (event.target as HTMLSelectElement).value;
     if (!code || code === this.commodity()) return;
     this.commodity.set(code);
@@ -165,7 +190,7 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   chooseExpiry(event: Event): void {
-    if (this.liveLocked()) return;
+    this.detachRunning();
     this.expiry.set((event.target as HTMLSelectElement).value);
     this.applyExpiry();
   }
@@ -246,8 +271,8 @@ export class AngelPage implements OnInit, OnDestroy {
     return this.liveTrading() && this.boards().some((board) => board.trading);
   }
 
-  startTrading(board: StrikeBoard): void {
-    if (this.liveTrading()) {
+  startTrading(board: StrikeBoard, resume = false): void {
+    if (this.liveTrading() && !resume) {
       if (!this.angel.connected()) {
         this.error.set('Connect to Angel One before starting an actual trade.');
         return;
@@ -261,6 +286,11 @@ export class AngelPage implements OnInit, OnDestroy {
       const name = contract?.symbol ?? `${board.side} ${board.strike}`;
       const confirmed = window.confirm(`Start actual trades on ${name}? Each buy and sell is a market order sent to Angel One, ${lots} lot.`);
       if (!confirmed) return;
+    }
+    if (resume) {
+      this.patch(board.key, { trading: true });
+      this.holdWindow();
+      return;
     }
     this.patch(board.key, {
       trading: true,
@@ -290,13 +320,39 @@ export class AngelPage implements OnInit, OnDestroy {
     this.syncDepth();
   }
 
+  detachRunning(): void {
+    if (this.popup()) return;
+    const running = this.boards().filter((board) => board.trading);
+    if (!running.length) return;
+    for (const board of running) this.openStrikeWindow(board, true);
+    this.boards.update((list) => list.filter((board) => !board.trading));
+    this.holdWindow();
+    this.syncDepth();
+  }
+
   popBoard(board: StrikeBoard): void {
-    if (board.trading) return;
+    const running = board.trading;
+    this.openStrikeWindow(board, running);
+    if (!running) return;
+    this.boards.update((list) => list.filter((item) => item.key !== board.key));
+    this.holdWindow();
+    this.syncDepth();
+  }
+
+  private openStrikeWindow(board: StrikeBoard, trading: boolean): void {
+    const contract = this.contractOf(board);
+    saveBoardState(this.expiry(), { ...board, trading }, {
+      token: contract?.token ?? '',
+      price: contract ? this.angel.prices()[contract.token] ?? null : null,
+      buy: contract ? this.angel.books()[contract.token]?.buy ?? null : null,
+      sell: contract ? this.angel.books()[contract.token]?.sell ?? null : null
+    });
     const request = {
       strike: board.strike,
       side: board.side,
       expiry: this.expiry(),
       chart: board.chart,
+      trading,
       session: this.angel.snapshot()
     };
     if (window.goldm?.openStrike) {
@@ -309,6 +365,7 @@ export class AngelPage implements OnInit, OnDestroy {
       expiry: this.expiry(),
       chart: board.chart
     });
+    if (trading) params.set('run', '1');
     window.open(`/strike?${params.toString()}`, `goldm-${board.key}`, 'noopener,width=1180,height=820');
   }
 
@@ -430,11 +487,36 @@ export class AngelPage implements OnInit, OnDestroy {
       this.error.set('That strike is not on this expiry.');
       return;
     }
-    const board = { ...emptyBoard(`${strike}-${side}`, strike, side), chart };
+    const saved = readBoardState(this.expiry(), strike, side);
+    const board = {
+      ...emptyBoard(`${strike}-${side}`, strike, side),
+      chart,
+      ...(saved ? {
+        trading: saved.trading,
+        plan: saved.plan,
+        rounds: saved.rounds,
+        view: saved.view,
+        seenBuy: saved.seenBuy,
+        seenSell: saved.seenSell,
+        seenProfit: saved.seenProfit,
+        seenLoss: saved.seenLoss
+      } : {})
+    };
     this.boards.set([board]);
+    if (saved?.token) this.angel.prime(saved.token, saved.price, saved.buy, saved.sell);
     this.syncDepth();
     void this.loadBoardChart(board);
+    void this.loadBrokerLot(contract.token, contract.symbol);
     document.title = `GoldM ${this.commodityName()} ${this.expiryLabel(this.expiry())} ${side} ${strike.toLocaleString('en-IN')}`;
+  }
+
+  private async loadBrokerLot(token: string, symbol: string): Promise<void> {
+    try {
+      const rows = await this.angel.positions();
+      this.brokerLot.set(rows.find((row) => row.netQty !== 0 && (row.token === token || row.symbol === symbol)) ?? null);
+    } catch {
+      this.brokerLot.set(null);
+    }
   }
 
   private followBoards(): void {
@@ -492,6 +574,54 @@ export class AngelPage implements OnInit, OnDestroy {
     return this.boards()
       .map((board) => this.contractOf(board)?.token)
       .filter((token): token is string => !!token);
+  }
+}
+
+function boardStateKey(expiry: string, strike: number, side: string): string {
+  return `strike_${expiry}_${strike}_${side}`;
+}
+
+function saveBoardState(expiry: string, board: StrikeBoard, quote?: { token: string; price: number | null; buy: number | null; sell: number | null }): void {
+  if (!expiry) return;
+  const previous = readBoardState(expiry, board.strike, board.side);
+  writeUserItem(currentUserId(), boardStateKey(expiry, board.strike, board.side), JSON.stringify({
+    trading: board.trading,
+    plan: board.plan,
+    rounds: board.rounds.slice(-30),
+    view: board.view,
+    seenBuy: board.seenBuy,
+    seenSell: board.seenSell,
+    seenProfit: board.seenProfit,
+    seenLoss: board.seenLoss,
+    token: quote?.token || previous?.token || '',
+    price: quote?.price ?? previous?.price ?? null,
+    buy: quote?.buy ?? previous?.buy ?? null,
+    sell: quote?.sell ?? previous?.sell ?? null
+  }));
+}
+
+function readBoardState(expiry: string, strike: number, side: string): (Pick<StrikeBoard, 'trading' | 'plan' | 'rounds' | 'view' | 'seenBuy' | 'seenSell' | 'seenProfit' | 'seenLoss'> & { token: string; price: number | null; buy: number | null; sell: number | null }) | null {
+  const raw = readUserItem(currentUserId(), boardStateKey(expiry, strike, side));
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<StrikeBoard> & { token?: string; price?: number | null; buy?: number | null; sell?: number | null };
+    if (!value.plan || !value.view || !Array.isArray(value.rounds)) return null;
+    return {
+      trading: value.trading === true,
+      plan: value.plan,
+      rounds: value.rounds.filter((round) => round && (round.status === 'Hold' || round.status === 'Sold')),
+      view: value.view,
+      seenBuy: typeof value.seenBuy === 'number' ? value.seenBuy : null,
+      seenSell: typeof value.seenSell === 'number' ? value.seenSell : null,
+      seenProfit: typeof value.seenProfit === 'number' ? value.seenProfit : 2.5,
+      seenLoss: typeof value.seenLoss === 'number' ? value.seenLoss : 2.5,
+      token: typeof value.token === 'string' ? value.token : '',
+      price: typeof value.price === 'number' ? value.price : null,
+      buy: typeof value.buy === 'number' ? value.buy : null,
+      sell: typeof value.sell === 'number' ? value.sell : null
+    };
+  } catch {
+    return null;
   }
 }
 

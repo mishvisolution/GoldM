@@ -108,6 +108,42 @@ public class AuthController(
         return Ok(ToResponse(user));
     }
 
+    [Authorize]
+    [HttpGet("angel")]
+    public async Task<ActionResult<AngelSettingsResponse>> Angel(CancellationToken cancellationToken)
+    {
+        var user = await CurrentAsync(cancellationToken);
+        return user is null ? Unauthorized() : Ok(AngelOf(user));
+    }
+
+    [Authorize]
+    [HttpPut("angel")]
+    public async Task<ActionResult<AngelSettingsResponse>> SaveAngel([FromBody] SaveAngelSettingsRequest request, CancellationToken cancellationToken)
+    {
+        var user = await CurrentAsync(cancellationToken);
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        var client = (request.ClientCode ?? "").Trim();
+        var key = (request.ApiKey ?? "").Trim();
+        var pin = (request.Pin ?? "").Trim();
+        if (client.Length > 40 || key.Length > 80 || pin.Length > 40)
+        {
+            return BadRequest(new { message = "Angel One details are too long." });
+        }
+
+        user.AngelClientCode = client;
+        user.AngelApiKey = key;
+        user.AngelPin = pin;
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(AngelOf(user));
+    }
+
+    private static AngelSettingsResponse AngelOf(AppUser user) =>
+        new(user.AngelClientCode ?? "", user.AngelApiKey ?? "", user.AngelPin ?? "");
+
     internal static async Task<string?> ApplyProfile(
         AppUser user,
         string? displayName,

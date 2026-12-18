@@ -4,6 +4,7 @@ import { filter } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { AppBuys } from '../../core/app-buys';
 import { DeskLock } from '../../core/desk-lock';
+import { RunningStrikes } from '../../core/running-strikes';
 import { errorMessage } from '../../core/api';
 import { AngelService } from '../../core/angel.service';
 import { TrackingService } from '../../core/tracking.service';
@@ -19,6 +20,7 @@ import { PositionsPage } from '../positions/positions';
 export class ShellPage implements OnInit, OnDestroy {
   readonly auth = inject(AuthService);
   readonly desk = inject(DeskLock);
+  private readonly running = inject(RunningStrikes);
   private readonly buys = inject(AppBuys);
   private readonly router = inject(Router);
   private readonly angel = inject(AngelService);
@@ -34,6 +36,7 @@ export class ShellPage implements OnInit, OnDestroy {
   readonly angelKey = signal('');
   readonly angelPin = signal('');
   readonly angelNote = signal('');
+  readonly angelError = signal<string | null>(null);
   readonly accountName = signal('');
   readonly accountEmail = signal('');
   readonly accountPhone = signal('');
@@ -53,6 +56,7 @@ export class ShellPage implements OnInit, OnDestroy {
       this.pullAngel();
       this.pullAccount();
       this.angelNote.set('');
+      this.angelError.set(null);
       this.accountNote.set('');
       this.accountError.set(null);
       this.positionsOpen.set(false);
@@ -60,6 +64,11 @@ export class ShellPage implements OnInit, OnDestroy {
     });
     effect(() => {
       window.goldm?.setStrikeBusy(this.desk.live());
+    });
+    effect(() => {
+      this.angelCode.set(this.angel.clientCode());
+      this.angelKey.set(this.angel.apiKey());
+      this.angelPin.set(this.angel.brokerPin());
     });
   }
 
@@ -101,10 +110,6 @@ export class ShellPage implements OnInit, OnDestroy {
   }
 
   togglePositions(): void {
-    if (this.desk.trading()) {
-      this.positionsOpen.update((open) => !open);
-      return;
-    }
     const open = !this.positionsOpen();
     this.positionsOpen.set(open);
     if (open && !this.router.url.startsWith('/angel')) {
@@ -116,10 +121,15 @@ export class ShellPage implements OnInit, OnDestroy {
     return url.startsWith('/angel') || url.startsWith('/positions');
   }
 
-  saveAngel(): void {
-    this.angel.remember(this.angelCode(), this.angelKey());
-    this.angel.rememberPin(this.angelPin());
-    this.angelNote.set('Angel One details saved for this account.');
+  async saveAngel(): Promise<void> {
+    this.angelError.set(null);
+    this.angelNote.set('');
+    try {
+      await this.angel.saveDetails(this.angelCode(), this.angelKey(), this.angelPin());
+      this.angelNote.set('Angel One details saved for this account.');
+    } catch (error) {
+      this.angelError.set(errorMessage(error, 'Angel One details could not be saved.'));
+    }
   }
 
   async saveAccount(): Promise<void> {
@@ -201,10 +211,9 @@ export class ShellPage implements OnInit, OnDestroy {
   }
 
   keepTrading(event: Event): void {
-    if (!this.desk.live()) return;
+    if (!this.desk.holding()) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest('.nav-positions')) return;
-    if (!this.desk.trading() && target?.closest('.nav-market')) return;
+    if (target?.closest('.nav-positions, .nav-market')) return;
     event.preventDefault();
     event.stopPropagation();
   }
@@ -233,7 +242,7 @@ export class ShellPage implements OnInit, OnDestroy {
   }
 
   zoom(event?: Event): void {
-    if (this.desk.live()) return;
+    if (this.desk.holding()) return;
     const target = event?.target as HTMLElement | undefined;
     if (target?.closest('button, a, input, label, select')) return;
     window.goldm?.endDrag();
@@ -265,12 +274,14 @@ export class ShellPage implements OnInit, OnDestroy {
   }
 
   closeApp(): void {
-    if (this.desk.live()) return;
+    this.running.detach();
+    if (this.desk.holding()) return;
     window.goldm?.closeWindow();
   }
 
   signOut(): void {
-    if (this.desk.live()) return;
+    if (this.desk.holding()) return;
+    this.running.detach();
     this.tracking.stop();
     this.angel.disconnect();
     void window.goldm?.closePrivateWindows?.();

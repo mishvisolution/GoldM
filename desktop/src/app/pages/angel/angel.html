@@ -42,7 +42,7 @@
     <section class="angel-market">
     <label class="commodity-filter">
       Commodity
-      <select #commodityPick [disabled]="liveLocked()" (change)="chooseCommodity($event)">
+      <select #commodityPick (change)="chooseCommodity($event)">
         @for (item of commodities(); track item.code) {
           <option [value]="item.code" [selected]="item.code === commodity()">{{ item.name }}</option>
         }
@@ -51,7 +51,7 @@
     <div class="angel-filters">
       <label>
         Expiry
-        <select [disabled]="liveLocked()" (change)="chooseExpiry($event)">
+        <select (change)="chooseExpiry($event)">
           @for (item of expiries(); track item) {
             <option [value]="item" [selected]="item === expiry()">{{ expiryLabel(item) }}</option>
           }
@@ -119,12 +119,11 @@
           <div class="board-head">
             <strong>{{ commodityName() }} {{ expiryLabel(expiry()) }} {{ board.side }} {{ board.strike | number:'1.0-0' }}</strong>
             <div class="board-actions">
-              <button type="button" [class.is-on]="board.chart === 'candle'" (click)="setChart(board, 'candle')">Candle</button>
-              <button type="button" [class.is-on]="board.chart === 'line'" (click)="setChart(board, 'line')">Line</button>
+              <button type="button" title="Candle" [class.is-on]="board.chart === 'candle'" (click)="setChart(board, 'candle')">C</button>
+              <button type="button" title="Line" [class.is-on]="board.chart === 'line'" (click)="setChart(board, 'line')">L</button>
               <button type="button" class="angel-live-buy" [disabled]="!angel.connected() || !contractOf(board) || (liveTrading() && board.trading)" [attr.title]="liveTrading() && board.trading ? 'Stop trading before a manual buy' : null" (click)="order(contractOf(board), 'BUY', $event)">
                 Buy @ {{ quote(contractOf(board), 'buy') == null ? '—' : (quote(contractOf(board), 'buy') | number:'1.2-2') }}
               </button>
-              <span class="angel-live-qty">{{ lots() }}</span>
               <button type="button" class="angel-live-sell" [disabled]="!angel.connected() || !contractOf(board) || (liveTrading() && board.trading)" [attr.title]="liveTrading() && board.trading ? 'Stop trading before a manual sell' : null" (click)="order(contractOf(board), 'SELL', $event)">
                 Sell @ {{ quote(contractOf(board), 'sell') == null ? '—' : (quote(contractOf(board), 'sell') | number:'1.2-2') }}
               </button>
@@ -135,8 +134,11 @@
               <span>Latest</span>
               <strong>{{ boardPrice(board) == null ? '—' : (boardPrice(board) | number:'1.2-2') }}</strong>
             </div>
+            @if (popup()) {
+              <span class="status-pill" [class.is-live]="angel.connected()">{{ angel.connected() ? angel.status() : 'Signed out' }}</span>
+            }
             @if (!popup()) {
-              <button type="button" [disabled]="board.trading" (click)="popBoard(board)">Window</button>
+              <button type="button" title="Window" (click)="popBoard(board)">W</button>
             }
             <button type="button" class="board-close" [disabled]="board.trading" [attr.title]="board.trading ? 'Stop trading before closing' : 'Close'" (click)="closeBoard(board)" aria-label="Close">×</button>
           </div>
@@ -179,9 +181,12 @@
               } @else {
                 <p class="paper-note">Paper only. This uses the Capture rules and does not send an order.</p>
               }
-              @if (boardRounds(board).length === 0) {
+              @if (brokerLot(); as lot) {
+                <p class="paper-note">Angel One lot {{ lot.netQty }} at {{ lot.netAvg | number:'1.2-2' }}. P/L {{ lot.pnl | number:'1.2-2' }}.</p>
+              }
+              @if (boardRounds(board).length === 0 && !brokerLot()) {
                 <p class="empty">No lot yet.</p>
-              } @else {
+              } @else if (boardRounds(board).length > 0) {
                 <div class="table-wrap angel-rounds">
                   <table>
                     <thead>
