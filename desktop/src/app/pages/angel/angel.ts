@@ -547,12 +547,19 @@ export class AngelPage implements OnInit, OnDestroy {
         }
         this.sending.add(board.key);
         void this.angel.sendOrder(contract, decision.action === 'buy' ? 'BUY' : 'SELL', decision.lots)
-          .then(() => {
+          .then((filled) => {
             this.boards.update((list) => list.map((item) =>
-              item.key === board.key ? stepBoard(item, buy, sell, profitPercent, lossPercent, lots) : item
+              item.key === board.key ? stepBoard(item, buy, sell, profitPercent, lossPercent, lots, filled) : item
             ));
           })
-          .catch((error) => this.error.set(error instanceof Error ? error.message : 'The Angel One order could not be sent.'))
+          .catch((error) => {
+            const message = error instanceof Error ? error.message : 'The Angel One order could not be sent.';
+            this.error.set(message);
+            this.angel.orderNote.set(message);
+            this.boards.update((list) => list.map((item) => item.key === board.key && item.trading
+              ? { ...item, seenBuy: buy, seenSell: sell, view: { ...item.view, note: message } }
+              : item));
+          })
           .finally(() => this.sending.delete(board.key));
         return board;
       }
@@ -645,9 +652,11 @@ function emptyBoard(key: string, strike: number, side: 'CE' | 'PE'): StrikeBoard
   };
 }
 
-function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1): StrikeBoard {
+function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1, angelSell: number | null = null): StrikeBoard {
   const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent);
   const entry = board.plan.open?.price ?? null;
+  const soldAt = decision.action === 'sell' && angelSell != null && angelSell > 0 ? angelSell : decision.price;
+  if (decision.action === 'sell' && angelSell != null && angelSell > 0) decision.plan.lastSell = angelSell;
   let rounds = board.rounds;
   const at = new Date().toISOString();
   if (decision.action === 'buy') {
@@ -664,14 +673,14 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
       ? { ...row, sellPrice: sell, profit: roundMoney(sell - row.buyPrice), scenario: decision.scenario }
       : row);
   } else if (decision.action === 'sell' && entry != null) {
-    const profit = roundMoney(decision.price - entry);
+    const profit = roundMoney(soldAt - entry);
     const hold = [...rounds].reverse().findIndex((row) => row.status === 'Hold');
     if (hold < 0) {
-      rounds = [...rounds, { at, buyPrice: entry, sellPrice: decision.price, profit, status: 'Sold', scenario: decision.scenario }];
+      rounds = [...rounds, { at, buyPrice: entry, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario }];
     } else {
       const index = rounds.length - 1 - hold;
       rounds = rounds.map((row, rowIndex) => rowIndex === index
-        ? { ...row, sellPrice: decision.price, profit, status: 'Sold', scenario: decision.scenario }
+        ? { ...row, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario }
         : row);
     }
   }

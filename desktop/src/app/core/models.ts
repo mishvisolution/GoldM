@@ -176,6 +176,8 @@ export interface GoldmBridge {
   setWindowMode?(mode: 'login' | 'desk'): Promise<boolean>;
   dragWindow(dx: number, dy: number): void;
   endDrag(): void;
+  appVersion(): Promise<string>;
+  installUpdate(): Promise<boolean>;
   machineId(): Promise<string>;
   closePrivateWindows(): Promise<boolean>;
 }

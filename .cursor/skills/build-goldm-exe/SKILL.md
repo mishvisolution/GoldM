@@ -30,7 +30,9 @@ The script:
 1. Finds Node.js 20.19+, 22.12+, or 24+. The Windows `node` on PATH may be Node 14, which cannot build Angular 21. A portable Node 22 under `D:\tools` is preferred. `GOLDM_NODE` can point at `node.exe`.
 2. Confirms the packaged app calls `https://goldmapi.mishvisolution.com`.
 3. Closes a GoldM or Electron process started from `desktop\release` so the installer folder can be replaced.
-4. Runs `npm run dist` in `desktop/`. That builds the Angular production app and the NSIS installer.
+4. Raises the patch number in `desktop/package.json` (for example `1.0.0` to `1.0.1`) before the build, so the installer carries the new version. A failed build puts the previous number back.
+5. Runs `npm run dist` in `desktop/`. That builds the Angular production app and the NSIS installer.
+6. Writes `version.json` beside the installer and copies `GoldM-Setup.exe` plus that file to `src/GoldM.Api/App_Data/updates` and `D:\wwwroot\GoldM\downloads`. The dashboard reads `/api/app/version` and, when the installed app is older, offers Update now. That downloads `/api/app/download` and opens the installer.
 
 ## Installer
 
