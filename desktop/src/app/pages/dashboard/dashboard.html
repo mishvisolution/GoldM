@@ -1,14 +1,3 @@
-@if (updates.available()) {
-  <section class="update-alert">
-    <div>
-      <strong>GoldM {{ updates.available() }} is ready.</strong>
-      <p>This computer is on {{ updates.current() }}. Update downloads the installer and opens it so this desktop app is replaced.</p>
-      @if (updates.error()) { <p class="form-error">{{ updates.error() }}</p> }
-    </div>
-    <button type="button" [disabled]="updates.updating()" (click)="installUpdate()">{{ updates.updating() ? 'Downloading…' : 'Update now' }}</button>
-  </section>
-}
-
 <section class="dash-hero">
   <div>
     <span class="kicker">{{ today | date:'EEEE, d MMMM' }}</span>

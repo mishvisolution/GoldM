@@ -64,9 +64,16 @@
 
       @if (updates.available()) {
         <section class="update-alert login-update">
-          <div>
-            <strong>GoldM {{ updates.available() }} is ready.</strong>
-            <p>This computer is on {{ updates.current() }}.</p>
+          <div class="update-alert-mark" aria-hidden="true">↑</div>
+          <div class="update-alert-copy">
+            <span class="update-alert-kicker">Update available</span>
+            <strong>GoldM {{ updates.available() }} is ready to install</strong>
+            <p>This computer is on {{ updates.current() }}. Download the installer, then GoldM will close so the new version can open.</p>
+            <div class="update-alert-versions">
+              <span>{{ updates.current() }}</span>
+              <span class="update-alert-arrow" aria-hidden="true">→</span>
+              <span class="is-next">{{ updates.available() }}</span>
+            </div>
             @if (updates.error()) { <p class="form-error">{{ updates.error() }}</p> }
           </div>
           <button type="button" [disabled]="updates.updating()" (click)="updates.install()">{{ updates.updating() ? 'Downloading…' : 'Update now' }}</button>

@@ -31,7 +31,7 @@ export class AppUpdate {
     const next = this.available();
     const current = this.current();
     if (!next) return;
-    const confirmed = window.confirm(`Update GoldM from ${current} to ${next}? The app will close and the installer will open.`);
+    const confirmed = window.confirm(`Update GoldM from ${current} to ${next}? GoldM will download the installer, close, and open the setup window.`);
     if (!confirmed) return;
     this.updating.set(true);
     this.error.set(null);

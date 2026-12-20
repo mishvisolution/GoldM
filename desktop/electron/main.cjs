@@ -4,7 +4,7 @@ const https = require('https');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
-const { app, BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, screen, shell } = require('electron');
 const path = require('path');
 const { clickPhysical, fillPhysical } = require('./click-win.cjs');
 const { startStaticServer } = require('./static-server.cjs');
@@ -964,6 +964,12 @@ ipcMain.handle('install-update', async () => {
     fs.rmSync(dest, { force: true });
     throw new Error('The downloaded file is not the GoldM installer.');
   }
+  await launchInstaller(dest);
+  app.quit();
+  return true;
+});
+
+function launchInstaller(dest) {
   const script = path.join(app.getPath('temp'), 'GoldM-Update.cmd');
   fs.writeFileSync(script, [
     '@echo off',
@@ -971,11 +977,24 @@ ipcMain.handle('install-update', async () => {
     `start "" "${dest}"`,
     'del "%~f0"'
   ].join('\r\n'));
-  const child = spawn('cmd.exe', ['/d', '/c', `start "" "${script}"`], { detached: true, stdio: 'ignore', windowsHide: true });
-  child.unref();
-  app.quit();
-  return true;
-});
+  const cmd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, ['/d', '/c', script], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    });
+    child.once('error', async (error) => {
+      const openError = await shell.openPath(dest);
+      if (openError) reject(new Error(openError || error.message || 'The installer could not be opened.'));
+      else resolve();
+    });
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
 
 ipcMain.handle('machine-id', () => {
   const skip = /virtual|vpn|hyper-v|vethernet|wsl|loopback|bluetooth|pseudo|tunnel/i;

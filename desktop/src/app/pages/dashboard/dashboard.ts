@@ -46,8 +46,4 @@ export class DashboardPage implements OnInit {
       this.loading.set(false);
     }
   }
-
-  installUpdate(): Promise<void> {
-    return this.updates.install();
-  }
 }
