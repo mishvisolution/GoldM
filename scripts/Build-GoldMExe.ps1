@@ -176,27 +176,34 @@ function Test-DirectoryLocked {
     }
 }
 
-$npmCli = Join-Path $nodeDir 'node_modules\npm\bin\npm-cli.js'
-$npm = if (Test-Path $npmCli) { $node.Path } else { Join-Path $nodeDir 'npm.cmd' }
-$npmArgs = if (Test-Path $npmCli) { @($npmCli) } else { @() }
+function Invoke-NpmCommand {
+    param([Parameter(Mandatory = $true)][string]$CommandLine)
+    $npmCmd = Join-Path $nodeDir 'npm.cmd'
+    if (-not (Test-Path -LiteralPath $npmCmd)) {
+        throw "npm was not found at $npmCmd."
+    }
+    # cmd.exe keeps "--" intact. PowerShell would swallow it before npm sees it.
+    & cmd.exe /c "`"$npmCmd`" $CommandLine"
+    if ($LASTEXITCODE -ne 0) {
+        throw "npm $CommandLine failed with exit code $LASTEXITCODE."
+    }
+}
+
 $unpacked = Join-Path $desktop 'release\win-unpacked'
 $locked = Test-DirectoryLocked $unpacked
 Push-Location $desktop
 try {
     if ($locked) {
         Write-Host 'The previous unpacked app folder is in use. Building the installer beside it.'
-        & $npm @npmArgs run ng -- build --configuration=production
-        if ($LASTEXITCODE -ne 0) { throw "ng build failed with exit code $LASTEXITCODE." }
-        & $npm @npmArgs exec -- electron-builder --win nsis '--config.directories.output=release-latest'
-        if ($LASTEXITCODE -ne 0) { throw "electron-builder failed with exit code $LASTEXITCODE." }
+        Invoke-NpmCommand 'run ng -- build --configuration=production'
+        Invoke-NpmCommand 'exec -- electron-builder --win nsis --config.directories.output=release-latest'
         $built = Join-Path $desktop 'release-latest\GoldM-Setup.exe'
         if (-not (Test-Path $built)) { throw "The installer was not created at $built." }
         New-Item -ItemType Directory -Force -Path (Join-Path $desktop 'release') | Out-Null
         Copy-Item $built (Join-Path $desktop 'release\GoldM-Setup.exe') -Force
     }
     else {
-        & $npm @npmArgs run dist
-        if ($LASTEXITCODE -ne 0) { throw "npm run dist failed with exit code $LASTEXITCODE." }
+        Invoke-NpmCommand 'run dist'
     }
 }
 catch {

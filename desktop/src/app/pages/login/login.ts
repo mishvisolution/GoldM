@@ -1,6 +1,7 @@
 import { Component, ElementRef, inject, OnInit, QueryList, signal, ViewChildren } from '@angular/core';
 import { Router } from '@angular/router';
 import { errorMessage } from '../../core/api';
+import { AppUpdate } from '../../core/app-update';
 import { AuthService } from '../../core/auth.service';
 import { MarketService } from '../../core/market.service';
 import { SessionStore } from '../../core/session.store';
@@ -10,6 +11,7 @@ import { SessionStore } from '../../core/session.store';
   templateUrl: './login.html'
 })
 export class LoginPage implements OnInit {
+  readonly updates = inject(AppUpdate);
   private readonly auth = inject(AuthService);
   private readonly session = inject(SessionStore);
   private readonly market = inject(MarketService);
@@ -30,6 +32,7 @@ export class LoginPage implements OnInit {
       return;
     }
     void window.goldm?.setWindowMode?.('login');
+    void this.updates.check();
     void this.market.health().then(
       () => this.apiOnline.set(true),
       () => this.apiOnline.set(false)

@@ -261,6 +261,14 @@ app-positions.is-dock { display: block; flex: 0 0 auto; min-height: 0; }
 .top-user { display: flex; align-items: center; gap: 0.55rem; -webkit-app-region: no-drag; }
 .top-user strong { color: #334155; font-size: 0.82rem; }
 .top-user button { border: 0; background: transparent; color: var(--nav-active); font-weight: 700; cursor: pointer; }
+.app-version { color: #64748b; font-size: 0.75rem; font-weight: 700; }
+.app-update {
+  height: 28px; border: 0; border-radius: 999px; padding: 0 10px;
+  background: #1f4e79; color: #fff; font-size: 0.75rem; font-weight: 800; cursor: pointer;
+}
+.app-update:disabled { opacity: 0.65; cursor: default; }
+.shell-update, .login-update { margin: 0.8rem 1.25rem 0; }
+.login-update { margin: 0 0 0.8rem; }
 
 .settings {
   width: 30%;

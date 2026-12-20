@@ -6,6 +6,7 @@ import { AppBuys } from '../../core/app-buys';
 import { DeskLock } from '../../core/desk-lock';
 import { RunningStrikes } from '../../core/running-strikes';
 import { errorMessage } from '../../core/api';
+import { AppUpdate } from '../../core/app-update';
 import { AngelService } from '../../core/angel.service';
 import { KotakService } from '../../core/kotak.service';
 import { allowsAngel, allowsKotak } from '../../core/platforms';
@@ -20,6 +21,7 @@ import { TradeSettings } from '../../core/trade-settings';
 })
 export class ShellPage implements OnInit, OnDestroy {
   readonly auth = inject(AuthService);
+  readonly updates = inject(AppUpdate);
   readonly desk = inject(DeskLock);
   private readonly running = inject(RunningStrikes);
   private readonly buys = inject(AppBuys);
@@ -121,6 +123,7 @@ export class ShellPage implements OnInit, OnDestroy {
       void window.goldm.setWindowMode?.('desk');
       void window.goldm.setAlwaysOnTop(true);
     }
+    void this.updates.check();
     void this.tracking.loadRegions().catch((error) => {
       this.loadError.set(errorMessage(error, 'Saved screen areas could not be loaded.'));
     });

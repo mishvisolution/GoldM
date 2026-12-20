@@ -900,7 +900,18 @@ function savedMachineId() {
   return created;
 }
 
-ipcMain.handle('app-version', () => app.getVersion());
+function applicationVersion() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8'));
+    const version = String(parsed.version || '').trim();
+    if (version) return version;
+  } catch {
+    // package.json is unreadable, so the Electron version is the fallback.
+  }
+  return app.getVersion();
+}
+
+ipcMain.handle('app-version', () => applicationVersion());
 
 function downloadFile(fileUrl, dest, redirects = 0) {
   return new Promise((resolve, reject) => {
@@ -953,9 +964,16 @@ ipcMain.handle('install-update', async () => {
     fs.rmSync(dest, { force: true });
     throw new Error('The downloaded file is not the GoldM installer.');
   }
-  const child = spawn(dest, [], { detached: true, stdio: 'ignore', windowsHide: false });
+  const script = path.join(app.getPath('temp'), 'GoldM-Update.cmd');
+  fs.writeFileSync(script, [
+    '@echo off',
+    'ping 127.0.0.1 -n 3 >nul',
+    `start "" "${dest}"`,
+    'del "%~f0"'
+  ].join('\r\n'));
+  const child = spawn('cmd.exe', ['/d', '/c', `start "" "${script}"`], { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
-  setTimeout(() => app.quit(), 400);
+  app.quit();
   return true;
 });
 
