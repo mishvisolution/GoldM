@@ -2,7 +2,7 @@
   <div>
     <span class="kicker">Admin</span>
     <h1>Users</h1>
-    <p>Create accounts, change an MPIN, and choose who may sign in from more than one computer.</p>
+    <p>Create accounts, choose platforms, and set who may start an actual trade.</p>
   </div>
 </section>
 
@@ -48,15 +48,26 @@
     }
   </div>
   <div class="user-form-foot">
-    <div class="user-flags">
-      <label class="user-check">
-        <input type="checkbox" [checked]="role() === 'Admin' || allowMany()" [disabled]="role() === 'Admin'" (change)="allowMany.set(checked($event))" />
-        Allow more than one computer
-      </label>
-      <label class="user-check">
-        <input type="checkbox" [checked]="liveTrading()" (change)="liveTrading.set(checked($event))" />
-        Start actual trade in Angel One
-      </label>
+    <div>
+      <div class="user-flags">
+        <label class="user-check">
+          <input type="checkbox" [checked]="role() === 'Admin' || allowMany()" [disabled]="role() === 'Admin'" (change)="allowMany.set(checked($event))" />
+          Allow more than one computer
+        </label>
+        <label class="user-check">
+          <input type="checkbox" [checked]="allowAngel()" (change)="allowAngel.set(checked($event))" />
+          Angel One
+        </label>
+        <label class="user-check">
+          <input type="checkbox" [checked]="allowKotak()" (change)="allowKotak.set(checked($event))" />
+          Kotak Neo
+        </label>
+        <label class="user-check">
+          <input type="checkbox" [checked]="liveTrading()" (change)="liveTrading.set(checked($event))" />
+          Start actual trade
+        </label>
+      </div>
+      <p class="user-platform-note">Choose one or more platforms. Start actual trade applies to every selected platform.</p>
     </div>
     <button type="button" class="settings-save" [disabled]="busyId() !== null" (click)="submit()">
       {{ editing() ? 'Save changes' : 'Create user' }}
@@ -73,7 +84,14 @@
         <span class="kicker">Accounts</span>
         <h2>User list</h2>
       </div>
-      <input class="user-search" type="search" placeholder="Search users" [value]="query()" (input)="search($event)" />
+      <div class="user-list-tools">
+        <div class="user-platform-filter">
+          <button type="button" [class.is-on]="platformFilter() === 'all'" (click)="setPlatformFilter('all')">All</button>
+          <button type="button" [class.is-on]="platformFilter() === 'angel'" (click)="setPlatformFilter('angel')">Angel One</button>
+          <button type="button" [class.is-on]="platformFilter() === 'kotak'" (click)="setPlatformFilter('kotak')">Kotak Neo</button>
+        </div>
+        <input class="user-search" type="search" placeholder="Search users" [value]="query()" (input)="search($event)" />
+      </div>
     </header>
     @if (filtered().length === 0) {
       <p class="empty">No users match that search.</p>
@@ -89,6 +107,7 @@
               <th>Role</th>
               <th>Expiry</th>
               <th>Computers</th>
+              <th>Platform</th>
               <th>Trading</th>
               <th>Status</th>
               <th></th>
@@ -104,7 +123,8 @@
                 <td><span class="role-pill" [class.is-admin]="row.role === 'Admin'">{{ row.role }}</span></td>
                 <td [class.down]="isExpired(row.expiresOn)">{{ expiryLabel(row.expiresOn) }}</td>
                 <td>{{ row.role === 'Admin' || row.allowMultipleDevices ? 'Any computer' : (row.boundMachineId ? 'One computer' : 'Not linked') }}</td>
-                <td><span class="hold-pill" [class.is-sold]="!row.liveTrading">{{ row.liveTrading ? 'Angel One' : 'Paper' }}</span></td>
+                <td>{{ platformLabel(row) }}</td>
+                <td><span class="hold-pill" [class.is-sold]="!row.liveTrading">{{ liveTradeLabel(row) }}</span></td>
                 <td>
                   <span class="hold-pill" [class.is-sold]="!row.isActive">{{ row.isActive ? 'Active' : 'Inactive' }}</span>
                 </td>

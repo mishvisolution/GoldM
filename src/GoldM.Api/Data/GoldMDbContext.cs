@@ -10,6 +10,9 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
     public DbSet<PriceTick> PriceTicks => Set<PriceTick>();
     public DbSet<CandleLog> CandleLogs => Set<CandleLog>();
     public DbSet<LotTrade> LotTrades => Set<LotTrade>();
+    public DbSet<MarketLot> MarketLots => Set<MarketLot>();
+    public DbSet<AngelOrder> AngelOrders => Set<AngelOrder>();
+    public DbSet<AngelFill> AngelFills => Set<AngelFill>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -29,6 +32,10 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.AngelClientCode).HasMaxLength(40);
             entity.Property(x => x.AngelApiKey).HasMaxLength(80);
             entity.Property(x => x.AngelPin).HasMaxLength(40);
+            entity.Property(x => x.KotakMobile).HasMaxLength(20);
+            entity.Property(x => x.KotakUcc).HasMaxLength(20);
+            entity.Property(x => x.KotakAccessToken).HasMaxLength(400);
+            entity.Property(x => x.KotakMpin).HasMaxLength(20);
             entity.Property(x => x.ExpiresOn).HasColumnType("date");
         });
 
@@ -108,6 +115,77 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.Status).HasMaxLength(10);
             entity.Property(x => x.Scenario).HasMaxLength(10);
             entity.HasIndex(x => new { x.UserId, x.BoughtAt });
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MarketLot>(entity =>
+        {
+            entity.ToTable("MarketLots");
+            entity.HasKey(x => x.MarketLotId);
+            entity.Property(x => x.ClientKey).HasMaxLength(80);
+            entity.Property(x => x.Symbol).HasMaxLength(80);
+            entity.Property(x => x.Token).HasMaxLength(40);
+            entity.Property(x => x.Expiry).HasMaxLength(40);
+            entity.Property(x => x.Strike).HasPrecision(18, 4);
+            entity.Property(x => x.Side).HasMaxLength(4);
+            entity.Property(x => x.Lots).HasPrecision(18, 4);
+            entity.Property(x => x.BuyPrice).HasPrecision(18, 4);
+            entity.Property(x => x.SellPrice).HasPrecision(18, 4);
+            entity.Property(x => x.Profit).HasPrecision(18, 4);
+            entity.Property(x => x.Status).HasMaxLength(10);
+            entity.Property(x => x.Scenario).HasMaxLength(20);
+            entity.HasIndex(x => new { x.UserId, x.ClientKey }).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.BoughtAt });
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AngelOrder>(entity =>
+        {
+            entity.ToTable("AngelOrders");
+            entity.HasKey(x => x.AngelOrderId);
+            entity.Property(x => x.OrderId).HasMaxLength(40);
+            entity.Property(x => x.UniqueOrderId).HasMaxLength(80);
+            entity.Property(x => x.Symbol).HasMaxLength(80);
+            entity.Property(x => x.Token).HasMaxLength(40);
+            entity.Property(x => x.Exchange).HasMaxLength(20);
+            entity.Property(x => x.Side).HasMaxLength(8);
+            entity.Property(x => x.OrderType).HasMaxLength(20);
+            entity.Property(x => x.Product).HasMaxLength(20);
+            entity.Property(x => x.Quantity).HasPrecision(18, 4);
+            entity.Property(x => x.FilledQty).HasPrecision(18, 4);
+            entity.Property(x => x.Price).HasPrecision(18, 4);
+            entity.Property(x => x.AveragePrice).HasPrecision(18, 4);
+            entity.Property(x => x.Status).HasMaxLength(30);
+            entity.Property(x => x.Strike).HasPrecision(18, 4);
+            entity.Property(x => x.OptionType).HasMaxLength(8);
+            entity.Property(x => x.Expiry).HasMaxLength(40);
+            entity.Property(x => x.Note).HasMaxLength(300);
+            entity.HasIndex(x => new { x.UserId, x.OrderId }).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.OrderedAt });
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AngelFill>(entity =>
+        {
+            entity.ToTable("AngelFills");
+            entity.HasKey(x => x.AngelFillId);
+            entity.Property(x => x.OrderId).HasMaxLength(40);
+            entity.Property(x => x.FillId).HasMaxLength(40);
+            entity.Property(x => x.Symbol).HasMaxLength(80);
+            entity.Property(x => x.Side).HasMaxLength(8);
+            entity.Property(x => x.FillPrice).HasPrecision(18, 4);
+            entity.Property(x => x.FillSize).HasPrecision(18, 4);
+            entity.HasIndex(x => new { x.UserId, x.OrderId, x.FillId }).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.FilledAt });
             entity.HasOne(x => x.User)
                 .WithMany()
                 .HasForeignKey(x => x.UserId)

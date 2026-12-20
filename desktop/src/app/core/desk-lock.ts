@@ -15,12 +15,12 @@ export class DeskLock {
 
   allows(url: string): boolean {
     if (!this.holding()) return true;
-    return url.startsWith('/angel') || url.startsWith('/positions');
+    return url.startsWith('/angel') || url.startsWith('/kotak') || url.startsWith('/positions');
   }
 }
 
 export const leaveLiveTrade: CanDeactivateFn<{ detachRunning?: () => void }> = (component, _route, _state, next: RouterStateSnapshot) => {
   const url = next?.url ?? '';
-  if (!url.startsWith('/angel')) component?.detachRunning?.();
+  if (!url.startsWith('/angel') && !url.startsWith('/kotak')) component?.detachRunning?.();
   return inject(DeskLock).allows(url);
 };

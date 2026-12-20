@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
 import { UserProfile } from '../../core/models';
+import { liveTradeLabel, platformLabel } from '../../core/platforms';
 
 @Component({
   selector: 'app-users',
@@ -25,6 +26,9 @@ export class UsersPage implements OnInit {
   readonly expiresOn = signal('');
   readonly allowMany = signal(false);
   readonly liveTrading = signal(false);
+  readonly allowAngel = signal(true);
+  readonly allowKotak = signal(true);
+  readonly platformFilter = signal<'all' | 'angel' | 'kotak'>('all');
   readonly clearMachine = signal(false);
   readonly machineId = signal('');
   readonly editing = signal<UserProfile | null>(null);
@@ -34,10 +38,15 @@ export class UsersPage implements OnInit {
   readonly pageSize = 5;
   readonly filtered = computed(() => {
     const q = this.query().trim().toLowerCase();
-    const rows = this.rows();
+    const platform = this.platformFilter();
+    const rows = this.rows().filter((row) => {
+      if (platform === 'angel') return row.allowAngel !== false;
+      if (platform === 'kotak') return row.allowKotak !== false;
+      return true;
+    });
     if (!q) return rows;
     return rows.filter((row) =>
-      [row.displayName, row.userName, row.email, row.phone, row.role]
+      [row.displayName, row.userName, row.email, row.phone, row.role, platformLabel(row)]
         .some((value) => (value ?? '').toLowerCase().includes(q))
     );
   });
@@ -84,6 +93,8 @@ export class UsersPage implements OnInit {
     this.expiresOn.set(row.expiresOn ?? '');
     this.allowMany.set(row.allowMultipleDevices);
     this.liveTrading.set(row.liveTrading);
+    this.allowAngel.set(row.allowAngel !== false);
+    this.allowKotak.set(row.allowKotak !== false);
     this.clearMachine.set(false);
     this.machineId.set(row.boundMachineId ?? '');
     queueMicrotask(() => this.accountForm?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -129,6 +140,19 @@ export class UsersPage implements OnInit {
     this.page.set(1);
   }
 
+  setPlatformFilter(platform: 'all' | 'angel' | 'kotak'): void {
+    this.platformFilter.set(platform);
+    this.page.set(1);
+  }
+
+  platformLabel(row: UserProfile): string {
+    return platformLabel(row);
+  }
+
+  liveTradeLabel(row: UserProfile): string {
+    return liveTradeLabel(row);
+  }
+
   go(page: number): void {
     this.page.set(Math.min(Math.max(1, page), this.pageCount()));
   }
@@ -158,6 +182,10 @@ export class UsersPage implements OnInit {
   private async create(): Promise<void> {
     this.error.set(null);
     this.note.set('');
+    if (!this.allowAngel() && !this.allowKotak()) {
+      this.error.set('Choose at least one platform.');
+      return;
+    }
     try {
       await this.auth.createUser({
         displayName: this.name(),
@@ -167,6 +195,8 @@ export class UsersPage implements OnInit {
         pin: this.pin(),
         allowMultipleDevices: this.role() === 'Admin' || this.allowMany(),
         liveTrading: this.liveTrading(),
+        allowAngel: this.allowAngel(),
+        allowKotak: this.allowKotak(),
         role: this.role(),
         expiresOn: this.expiresOn()
       });
@@ -181,6 +211,10 @@ export class UsersPage implements OnInit {
   private async save(row: UserProfile): Promise<void> {
     this.error.set(null);
     this.note.set('');
+    if (!this.allowAngel() && !this.allowKotak()) {
+      this.error.set('Choose at least one platform.');
+      return;
+    }
     this.busyId.set(row.userId);
     try {
       await this.auth.updateUser(row.userId, {
@@ -190,6 +224,8 @@ export class UsersPage implements OnInit {
         pin: this.pin(),
         allowMultipleDevices: this.role() === 'Admin' || this.allowMany(),
         liveTrading: this.liveTrading(),
+        allowAngel: this.allowAngel(),
+        allowKotak: this.allowKotak(),
         isActive: row.isActive,
         clearMachine: false,
         role: this.isSelf(row) ? row.role : this.role(),
@@ -215,6 +251,8 @@ export class UsersPage implements OnInit {
       pin: '',
       allowMultipleDevices: row.allowMultipleDevices,
       liveTrading: row.liveTrading,
+      allowAngel: row.allowAngel !== false,
+      allowKotak: row.allowKotak !== false,
       isActive: active,
       clearMachine: false,
       role: row.role,
@@ -233,6 +271,8 @@ export class UsersPage implements OnInit {
     this.expiresOn.set('');
     this.allowMany.set(false);
     this.liveTrading.set(false);
+    this.allowAngel.set(true);
+    this.allowKotak.set(true);
     this.clearMachine.set(false);
     this.machineId.set('');
   }

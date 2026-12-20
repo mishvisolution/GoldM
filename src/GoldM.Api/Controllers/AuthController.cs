@@ -142,6 +142,34 @@ public class AuthController(
     }
 
     [Authorize]
+    [HttpGet("kotak")]
+    public async Task<ActionResult<KotakSettingsResponse>> Kotak(CancellationToken cancellationToken)
+    {
+        var user = await CurrentAsync(cancellationToken);
+        return user is null ? Unauthorized() : Ok(KotakOf(user));
+    }
+
+    [Authorize]
+    [HttpPut("kotak")]
+    public async Task<ActionResult<KotakSettingsResponse>> SaveKotak([FromBody] SaveKotakSettingsRequest request, CancellationToken cancellationToken)
+    {
+        var user = await CurrentAsync(cancellationToken);
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        var error = ApplyKotak(user, request.Mobile, request.Ucc, request.AccessToken, request.Mpin);
+        if (error is not null)
+        {
+            return BadRequest(new { message = error });
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(KotakOf(user));
+    }
+
+    [Authorize]
     [HttpGet("trade")]
     public async Task<ActionResult<TradeSettingsResponse>> Trade(CancellationToken cancellationToken)
     {
@@ -214,6 +242,27 @@ public class AuthController(
 
     private static AngelSettingsResponse AngelOf(AppUser user) =>
         new(user.AngelClientCode ?? "", user.AngelApiKey ?? "", user.AngelPin ?? "");
+
+    internal static KotakSettingsResponse KotakOf(AppUser user) =>
+        new(user.KotakMobile ?? "", user.KotakUcc ?? "", user.KotakAccessToken ?? "", user.KotakMpin ?? "");
+
+    internal static string? ApplyKotak(AppUser user, string? mobile, string? ucc, string? accessToken, string? mpin)
+    {
+        var nextMobile = (mobile ?? "").Trim();
+        var nextUcc = (ucc ?? "").Trim().ToUpperInvariant();
+        var nextToken = (accessToken ?? "").Trim();
+        var nextMpin = (mpin ?? "").Trim();
+        if (nextMobile.Length > 20 || nextUcc.Length > 20 || nextToken.Length > 400 || nextMpin.Length > 20)
+        {
+            return "Kotak Neo details are too long.";
+        }
+
+        user.KotakMobile = nextMobile;
+        user.KotakUcc = nextUcc;
+        user.KotakAccessToken = nextToken;
+        user.KotakMpin = nextMpin;
+        return null;
+    }
 
     internal static async Task<string?> ApplyProfile(
         AppUser user,
@@ -327,6 +376,8 @@ public class AuthController(
             string.IsNullOrWhiteSpace(user.Role) ? "User" : user.Role,
             user.AllowMultipleDevices || MachineId.IsAdmin(user),
             user.LiveTrading,
+            user.AllowAngel,
+            user.AllowKotak,
             user.BoundMachineId,
             user.IsActive,
             user.ExpiresOn?.ToString("yyyy-MM-dd"));

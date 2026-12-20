@@ -35,6 +35,14 @@ export class AuthService {
     return firstValueFrom(this.http.put<{ clientCode: string; apiKey: string; pin: string }>(`${API_BASE}/api/auth/angel`, body));
   }
 
+  kotakSettings(): Promise<KotakSettingsBody> {
+    return firstValueFrom(this.http.get<KotakSettingsBody>(`${API_BASE}/api/auth/kotak`));
+  }
+
+  saveKotakSettings(body: KotakSettingsBody): Promise<KotakSettingsBody> {
+    return firstValueFrom(this.http.put<KotakSettingsBody>(`${API_BASE}/api/auth/kotak`, body));
+  }
+
   tradeSettings(): Promise<TradeSettingsBody> {
     return firstValueFrom(this.http.get<TradeSettingsBody>(`${API_BASE}/api/auth/trade`));
   }
@@ -63,6 +71,8 @@ export class AuthService {
     pin: string;
     allowMultipleDevices: boolean;
     liveTrading: boolean;
+    allowAngel: boolean;
+    allowKotak: boolean;
     role: string;
     expiresOn: string;
   }): Promise<UserProfile> {
@@ -76,6 +86,8 @@ export class AuthService {
     pin: string;
     allowMultipleDevices: boolean;
     liveTrading: boolean;
+    allowAngel: boolean;
+    allowKotak: boolean;
     isActive: boolean;
     clearMachine: boolean;
     role: string;
@@ -88,6 +100,13 @@ export class AuthService {
   signOut(): void {
     this.session.clear();
   }
+}
+
+export interface KotakSettingsBody {
+  mobile: string;
+  ucc: string;
+  accessToken: string;
+  mpin: string;
 }
 
 export interface TradeSettingsBody {

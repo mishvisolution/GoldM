@@ -13,6 +13,8 @@ public record UserResponse(
     string Role,
     bool AllowMultipleDevices,
     bool LiveTrading,
+    bool AllowAngel,
+    bool AllowKotak,
     string? BoundMachineId,
     bool IsActive,
     string? ExpiresOn);
@@ -22,6 +24,24 @@ public record SaveProfileRequest(string? DisplayName, string? Email, string? Pho
 public record AngelSettingsResponse(string ClientCode, string ApiKey, string Pin);
 
 public record SaveAngelSettingsRequest(string? ClientCode, string? ApiKey, string? Pin);
+
+public record KotakSettingsResponse(string Mobile, string Ucc, string AccessToken, string Mpin);
+
+public record SaveKotakSettingsRequest(string? Mobile, string? Ucc, string? AccessToken, string? Mpin);
+
+public record KotakConnectRequest(string? Mobile, string? Ucc, string? AccessToken, string? Mpin, string? Totp);
+
+public record KotakSessionResponse(bool Connected, string Status);
+
+public record KotakOrderRequest(
+    string? Exchange,
+    string? Symbol,
+    string? Side,
+    string? Product,
+    string? OrderType,
+    string? Quantity,
+    string? Price,
+    string? TriggerPrice);
 
 public record TradeSettingsResponse(
     bool Saved,
@@ -78,6 +98,8 @@ public record CreateUserRequest(
     string? Pin,
     bool AllowMultipleDevices,
     bool LiveTrading,
+    bool AllowAngel,
+    bool AllowKotak,
     string? Role,
     string? ExpiresOn);
 
@@ -88,6 +110,8 @@ public record UpdateUserRequest(
     string? Pin,
     bool? AllowMultipleDevices,
     bool? LiveTrading,
+    bool? AllowAngel,
+    bool? AllowKotak,
     bool? IsActive,
     bool ClearMachine,
     string? Role,
@@ -164,6 +188,128 @@ public record OpenLotRequest(DateTime BoughtAt, decimal BuyPrice, decimal? SellP
 public record MarkLotRequest(decimal SellPrice);
 
 public record CloseLotRequest(DateTime SoldAt, decimal SellPrice, string? Scenario);
+
+public record MarketLotRequest(
+    string ClientKey,
+    string Symbol,
+    string Token,
+    string Expiry,
+    decimal Strike,
+    string Side,
+    decimal Lots,
+    int LotSize,
+    DateTime BoughtAt,
+    DateTime? SoldAt,
+    decimal BuyPrice,
+    decimal? SellPrice,
+    decimal? Profit,
+    string Status,
+    string? Scenario,
+    bool Live);
+
+public record MarketLotResponse(
+    long MarketLotId,
+    string ClientKey,
+    string Symbol,
+    string Token,
+    string Expiry,
+    decimal Strike,
+    string Side,
+    decimal Lots,
+    int LotSize,
+    DateTime BoughtAt,
+    DateTime? SoldAt,
+    decimal BuyPrice,
+    decimal? SellPrice,
+    decimal? Profit,
+    string Status,
+    string Scenario,
+    bool Live);
+
+public record AngelOrderSave(
+    string OrderId,
+    string? UniqueOrderId,
+    string Symbol,
+    string? Token,
+    string? Exchange,
+    string Side,
+    string? OrderType,
+    string? Product,
+    decimal Quantity,
+    decimal FilledQty,
+    decimal Price,
+    decimal AveragePrice,
+    string Status,
+    DateTime OrderedAt,
+    decimal? Strike,
+    string? OptionType,
+    string? Expiry,
+    int? LotSize,
+    string? Note);
+
+public record AngelFillSave(
+    string OrderId,
+    string FillId,
+    string Symbol,
+    string Side,
+    decimal FillPrice,
+    decimal FillSize,
+    DateTime FilledAt);
+
+public record AngelBookSave(List<AngelOrderSave>? Orders, List<AngelFillSave>? Fills);
+
+public record GoldmReportRow(
+    string Id,
+    string Source,
+    DateTime BoughtAt,
+    DateTime? SoldAt,
+    string Symbol,
+    string Expiry,
+    decimal? Strike,
+    string Side,
+    decimal Lots,
+    decimal BuyPrice,
+    decimal? SellPrice,
+    string Status,
+    string Scenario,
+    decimal? Profit,
+    bool Live);
+
+public record AngelOrderResponse(
+    string OrderId,
+    string Symbol,
+    string Exchange,
+    string Side,
+    string OrderType,
+    string Product,
+    decimal Quantity,
+    decimal FilledQty,
+    decimal Price,
+    decimal AveragePrice,
+    string Status,
+    DateTime OrderedAt,
+    decimal? Strike,
+    string OptionType,
+    string Expiry,
+    string Note);
+
+public record AngelFillResponse(
+    string OrderId,
+    string FillId,
+    string Symbol,
+    string Side,
+    decimal FillPrice,
+    decimal FillSize,
+    DateTime FilledAt,
+    decimal? Profit);
+
+public record ReportSide(decimal Profit, decimal Loss, decimal Net, int Count);
+
+public record GoldmReport(ReportSide Totals, List<GoldmReportRow> Rows);
+
+public record AngelReport(ReportSide Totals, List<AngelOrderResponse> Orders, List<AngelFillResponse> Fills);
+
+public record TradeReportResponse(DateTime From, DateTime To, GoldmReport Goldm, AngelReport Angel);
 
 public record GoldMiniContract(string Token, string Symbol, string Expiry, decimal Strike, int LotSize, string Right);
 

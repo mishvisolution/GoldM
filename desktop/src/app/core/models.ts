@@ -7,6 +7,8 @@ export interface UserProfile {
   role: string;
   allowMultipleDevices: boolean;
   liveTrading: boolean;
+  allowAngel: boolean;
+  allowKotak: boolean;
   boundMachineId: string | null;
   isActive: boolean;
   expiresOn: string | null;
@@ -98,6 +100,87 @@ export interface LotTrade {
   profit: number | null;
   status: string;
   scenario: string;
+}
+
+export interface ReportSide {
+  profit: number;
+  loss: number;
+  net: number;
+  count: number;
+}
+
+export interface GoldmReportRow {
+  id: string;
+  source: string;
+  boughtAt: string;
+  soldAt: string | null;
+  symbol: string;
+  expiry: string;
+  strike: number | null;
+  side: string;
+  lots: number;
+  buyPrice: number;
+  sellPrice: number | null;
+  status: string;
+  scenario: string;
+  profit: number | null;
+  live: boolean;
+}
+
+export interface AngelOrderRow {
+  orderId: string;
+  symbol: string;
+  exchange: string;
+  side: string;
+  orderType: string;
+  product: string;
+  quantity: number;
+  filledQty: number;
+  price: number;
+  averagePrice: number;
+  status: string;
+  orderedAt: string;
+  strike: number | null;
+  optionType: string;
+  expiry: string;
+  note: string;
+}
+
+export interface AngelFillRow {
+  orderId: string;
+  fillId: string;
+  symbol: string;
+  side: string;
+  fillPrice: number;
+  fillSize: number;
+  filledAt: string;
+  profit: number | null;
+}
+
+export interface TradeReport {
+  from: string;
+  to: string;
+  goldm: { totals: ReportSide; rows: GoldmReportRow[] };
+  angel: { totals: ReportSide; orders: AngelOrderRow[]; fills: AngelFillRow[] };
+}
+
+export interface MarketLotSave {
+  clientKey: string;
+  symbol: string;
+  token: string;
+  expiry: string;
+  strike: number;
+  side: string;
+  lots: number;
+  lotSize: number;
+  boughtAt: string;
+  soldAt: string | null;
+  buyPrice: number;
+  sellPrice: number | null;
+  profit: number | null;
+  status: string;
+  scenario: string;
+  live: boolean;
 }
 
 export interface RegionRect {

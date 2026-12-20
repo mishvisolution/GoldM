@@ -1,7 +1,9 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, inject, input, OnDestroy, OnInit, output, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { AppBuys } from '../../core/app-buys';
 import { AngelPosition, AngelService } from '../../core/angel.service';
+import { KotakService } from '../../core/kotak.service';
 import { DeskLock } from '../../core/desk-lock';
 
 @Component({
@@ -14,6 +16,9 @@ export class PositionsPage implements OnInit, OnDestroy {
   readonly docked = input(false);
   readonly hide = output<void>();
   readonly angel = inject(AngelService);
+  readonly kotak = inject(KotakService);
+  readonly broker = signal<'angel' | 'kotak'>('angel');
+  private readonly route = inject(ActivatedRoute);
   private readonly buys = inject(AppBuys);
   private readonly desk = inject(DeskLock);
   readonly loading = signal(false);
@@ -28,6 +33,11 @@ export class PositionsPage implements OnInit, OnDestroy {
   private timer: number | null = null;
 
   ngOnInit(): void {
+    this.broker.set(this.route.snapshot.data['broker'] === 'kotak' ? 'kotak' : 'angel');
+    this.route.data.subscribe((data) => {
+      this.broker.set(data['broker'] === 'kotak' ? 'kotak' : 'angel');
+      void this.reload();
+    });
     void this.reload();
     this.timer = window.setInterval(() => void this.reload(false), 5000);
   }
@@ -37,19 +47,22 @@ export class PositionsPage implements OnInit, OnDestroy {
   }
 
   async reload(showSpinner = true): Promise<void> {
-    if (!this.angel.connected()) {
+    const useKotak = this.broker() === 'kotak';
+    if (useKotak ? !this.kotak.connected() : !this.angel.connected()) {
       this.rows.set([]);
-      this.error.set('Connect to Angel One on Market to load positions.');
+      this.error.set(useKotak ? 'Connect to Kotak Neo on Market to load positions.' : 'Connect to Angel One on Market to load positions.');
       return;
     }
     if (showSpinner) this.loading.set(true);
     this.error.set(null);
     try {
-      const rows = await this.angel.positions();
+      const rows = useKotak ? await this.kotak.positions() : await this.angel.positions();
       this.rows.set(rows);
-      const open = new Set(rows.filter((row) => row.netQty > 0).map((row) => row.token));
-      this.buys.retainOpen(open);
-      this.desk.holding.set(this.buys.hasQty());
+      if (!useKotak) {
+        const open = new Set(rows.filter((row) => row.netQty > 0).map((row) => row.token));
+        this.buys.retainOpen(open);
+        this.desk.holding.set(this.buys.hasQty());
+      }
       this.updatedAt.set(new Date());
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Positions could not be loaded.');
@@ -69,7 +82,8 @@ export class PositionsPage implements OnInit, OnDestroy {
     this.selling.set(row.token);
     this.error.set(null);
     try {
-      await this.angel.sellPosition(row, units);
+      if (this.broker() === 'kotak') await this.kotak.sellPosition(row, units);
+      else await this.angel.sellPosition(row, units);
       await this.reload(false);
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'The sell could not be sent.');

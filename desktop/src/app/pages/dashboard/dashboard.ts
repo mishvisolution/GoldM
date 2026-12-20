@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { API_BASE, errorMessage } from '../../core/api';
 import { AuthService } from '../../core/auth.service';
+import { reportPath } from '../../core/platforms';
 import { TrackingService } from '../../core/tracking.service';
 import { groupByDay, sumProfit, todayKey } from '../../core/trade-days';
 
@@ -19,6 +20,7 @@ export class DashboardPage implements OnInit {
   private readonly http = inject(HttpClient);
 
   readonly displayName = computed(() => this.auth.user()?.displayName || 'there');
+  readonly reportLink = computed(() => reportPath(this.auth.user()));
   readonly today = new Date();
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);

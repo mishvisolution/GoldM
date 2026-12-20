@@ -7,14 +7,15 @@ import { DeskLock } from '../../core/desk-lock';
 import { RunningStrikes } from '../../core/running-strikes';
 import { errorMessage } from '../../core/api';
 import { AngelService } from '../../core/angel.service';
+import { KotakService } from '../../core/kotak.service';
+import { allowsAngel, allowsKotak } from '../../core/platforms';
 import { TrackingService } from '../../core/tracking.service';
 import { TradeSettings } from '../../core/trade-settings';
-import { PositionsPage } from '../positions/positions';
 
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, PositionsPage],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive],
   templateUrl: './shell.html'
 })
 export class ShellPage implements OnInit, OnDestroy {
@@ -23,20 +24,34 @@ export class ShellPage implements OnInit, OnDestroy {
   private readonly running = inject(RunningStrikes);
   private readonly buys = inject(AppBuys);
   private readonly router = inject(Router);
-  private readonly angel = inject(AngelService);
   readonly tracking = inject(TrackingService);
   readonly trade = inject(TradeSettings);
   readonly loadError = signal<string | null>(null);
   readonly captureActive = signal(this.router.url.startsWith('/capture'));
   readonly angelActive = signal(this.hidesSettings(this.router.url));
-  readonly marketActive = signal(this.router.url.startsWith('/angel'));
+  readonly marketActive = signal(this.isMarket(this.router.url));
+  readonly reportActive = signal(this.isReport(this.router.url));
+  readonly angelMenu = signal(this.router.url.startsWith('/angel'));
+  readonly kotakMenu = signal(this.router.url.startsWith('/kotak'));
+  readonly angel = inject(AngelService);
+  readonly kotak = inject(KotakService);
   readonly positionsOpen = signal(false);
   readonly fullWidth = signal(true);
   readonly angelCode = signal('');
   readonly angelKey = signal('');
   readonly angelPin = signal('');
+  readonly angelTotp = signal('');
+  readonly angelConnecting = signal(false);
   readonly angelNote = signal('');
   readonly angelError = signal<string | null>(null);
+  readonly kotakMobile = signal('');
+  readonly kotakUcc = signal('');
+  readonly kotakToken = signal('');
+  readonly kotakMpin = signal('');
+  readonly kotakTotp = signal('');
+  readonly kotakConnecting = signal(false);
+  readonly kotakNote = signal('');
+  readonly kotakError = signal<string | null>(null);
   readonly accountName = signal('');
   readonly accountEmail = signal('');
   readonly accountPhone = signal('');
@@ -47,7 +62,7 @@ export class ShellPage implements OnInit, OnDestroy {
   readonly tradeNote = signal('');
   readonly tradeError = signal<string | null>(null);
   readonly tradeSaving = signal(false);
-  readonly settingsTab = signal<'angel' | 'account' | 'trade'>('angel');
+  readonly settingsTab = signal<'angel' | 'kotak' | 'account' | 'trade'>('angel');
   private seenUser: number | null | undefined = undefined;
   private lotTimer: number | null = null;
 
@@ -57,9 +72,12 @@ export class ShellPage implements OnInit, OnDestroy {
       if (id === this.seenUser) return;
       this.seenUser = id;
       this.pullAngel();
+      this.pullKotak();
       this.pullAccount();
       this.angelNote.set('');
       this.angelError.set(null);
+      this.kotakNote.set('');
+      this.kotakError.set(null);
       this.accountNote.set('');
       this.accountError.set(null);
       this.positionsOpen.set(false);
@@ -73,6 +91,12 @@ export class ShellPage implements OnInit, OnDestroy {
       this.angelKey.set(this.angel.apiKey());
       this.angelPin.set(this.angel.brokerPin());
     });
+    effect(() => {
+      this.kotakMobile.set(this.kotak.mobile());
+      this.kotakUcc.set(this.kotak.ucc());
+      this.kotakToken.set(this.kotak.accessToken());
+      this.kotakMpin.set(this.kotak.mpin());
+    });
   }
 
   ngOnDestroy(): void {
@@ -83,7 +107,10 @@ export class ShellPage implements OnInit, OnDestroy {
     this.router.events.pipe(filter((event) => event instanceof NavigationEnd)).subscribe(() => {
       const onCapture = this.router.url.startsWith('/capture');
       this.angelActive.set(this.hidesSettings(this.router.url));
-      this.marketActive.set(this.router.url.startsWith('/angel'));
+      this.marketActive.set(this.isMarket(this.router.url));
+      this.reportActive.set(this.isReport(this.router.url));
+      this.angelMenu.set(this.router.url.startsWith('/angel'));
+      this.kotakMenu.set(this.router.url.startsWith('/kotak'));
       if (this.captureActive() && !onCapture) {
         void this.restoreApp();
         return;
@@ -97,7 +124,10 @@ export class ShellPage implements OnInit, OnDestroy {
     void this.tracking.loadRegions().catch((error) => {
       this.loadError.set(errorMessage(error, 'Saved screen areas could not be loaded.'));
     });
-    void this.auth.refresh().then(() => this.pullAccount()).catch(() => this.pullAccount());
+    void this.auth.refresh().then(() => {
+      this.pullAccount();
+      this.alignSettingsTab();
+    }).catch(() => this.pullAccount());
     this.pullAngel();
     this.syncHolding(false);
     void this.syncLots();
@@ -108,20 +138,59 @@ export class ShellPage implements OnInit, OnDestroy {
     return this.auth.user()?.role === 'Admin';
   }
 
+  allowsAngel(): boolean {
+    return allowsAngel(this.auth.user());
+  }
+
+  allowsKotak(): boolean {
+    return allowsKotak(this.auth.user());
+  }
+
+  private alignSettingsTab(): void {
+    const tab = this.settingsTab();
+    if (tab === 'angel' && !this.allowsAngel()) this.settingsTab.set(this.allowsKotak() ? 'kotak' : 'account');
+    if (tab === 'kotak' && !this.allowsKotak()) this.settingsTab.set(this.allowsAngel() ? 'angel' : 'account');
+  }
+
   showPositions(): boolean {
-    return this.marketActive() && this.positionsOpen();
+    return false;
   }
 
   togglePositions(): void {
-    const open = !this.positionsOpen();
-    this.positionsOpen.set(open);
-    if (open && !this.router.url.startsWith('/angel')) {
-      void this.router.navigate(['/angel']);
-    }
+    this.positionsOpen.set(false);
   }
 
   private hidesSettings(url: string): boolean {
-    return url.startsWith('/angel') || url.startsWith('/positions');
+    return this.isMarket(url) || url.includes('/positions');
+  }
+
+  private isMarket(url: string): boolean {
+    return url.startsWith('/angel/market') || url.startsWith('/kotak/market') || url.startsWith('/angel?') || url === '/angel';
+  }
+
+  private isReport(url: string): boolean {
+    return url.startsWith('/angel/report') || url.startsWith('/kotak/report') || url.startsWith('/logs');
+  }
+
+  async connectAngel(): Promise<void> {
+    this.angelError.set(null);
+    this.angelNote.set('');
+    this.angelConnecting.set(true);
+    try {
+      await this.angel.connect(this.angelCode(), this.angelKey(), this.angelPin(), this.angelTotp());
+      this.angelTotp.set('');
+    } catch (error) {
+      this.angelError.set(error instanceof Error ? error.message : 'Angel One login failed.');
+    } finally {
+      this.angelConnecting.set(false);
+    }
+  }
+
+  disconnectAngel(): void {
+    this.angel.disconnect();
+    this.angelTotp.set('');
+    this.angelError.set(null);
+    this.angelNote.set('');
   }
 
   async saveAngel(): Promise<void> {
@@ -132,6 +201,38 @@ export class ShellPage implements OnInit, OnDestroy {
       this.angelNote.set('Angel One details saved for this account.');
     } catch (error) {
       this.angelError.set(errorMessage(error, 'Angel One details could not be saved.'));
+    }
+  }
+
+  async connectKotak(): Promise<void> {
+    this.kotakError.set(null);
+    this.kotakNote.set('');
+    this.kotakConnecting.set(true);
+    try {
+      await this.kotak.connect(this.kotakMobile(), this.kotakUcc(), this.kotakToken(), this.kotakMpin(), this.kotakTotp());
+      this.kotakTotp.set('');
+    } catch (error) {
+      this.kotakError.set(error instanceof Error ? error.message : 'Kotak Neo login failed.');
+    } finally {
+      this.kotakConnecting.set(false);
+    }
+  }
+
+  disconnectKotak(): void {
+    this.kotak.disconnect();
+    this.kotakTotp.set('');
+    this.kotakError.set(null);
+    this.kotakNote.set('');
+  }
+
+  async saveKotak(): Promise<void> {
+    this.kotakError.set(null);
+    this.kotakNote.set('');
+    try {
+      await this.kotak.saveDetails(this.kotakMobile(), this.kotakUcc(), this.kotakToken(), this.kotakMpin());
+      this.kotakNote.set('Kotak Neo details saved for this account.');
+    } catch (error) {
+      this.kotakError.set(errorMessage(error, 'Kotak Neo details could not be saved.'));
     }
   }
 
@@ -179,6 +280,13 @@ export class ShellPage implements OnInit, OnDestroy {
     this.angelCode.set(this.angel.clientCode());
     this.angelKey.set(this.angel.apiKey());
     this.angelPin.set(this.angel.brokerPin());
+  }
+
+  private pullKotak(): void {
+    this.kotakMobile.set(this.kotak.mobile());
+    this.kotakUcc.set(this.kotak.ucc());
+    this.kotakToken.set(this.kotak.accessToken());
+    this.kotakMpin.set(this.kotak.mpin());
   }
 
   textFrom(event: Event): string {

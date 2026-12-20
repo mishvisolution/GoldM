@@ -54,7 +54,7 @@
       <span class="kicker">Today</span>
       <h2>Profit and loss</h2>
     </div>
-    <a class="dash-link" routerLink="/logs">Full report</a>
+    <a class="dash-link" [routerLink]="reportLink()">Full report</a>
   </header>
   @if (!loading() && todayTrades().length === 0) {
     <p class="empty">No lots today. Start Capture and each buy is saved here as Hold.</p>

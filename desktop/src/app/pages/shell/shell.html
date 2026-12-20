@@ -18,24 +18,24 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M7 15l4-4 3 2 5-6"/></svg>
         Dashboard
       </a>
-      <a routerLink="/logs" routerLinkActive="is-active">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h8M8 12h8M8 17h5"/><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
-        Report
-      </a>
       @if (isAdmin()) {
         <a routerLink="/users" routerLinkActive="is-active">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1"/><circle cx="9.5" cy="7.5" r="3"/><path d="M19 8v6M16 11h6"/></svg>
           Users
         </a>
       }
-      <a class="nav-market" routerLink="/angel" routerLinkActive="is-active">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 6.6H21l-5.5 4 2.1 6.4L12 16.8 6.4 20l2.1-6.4L3 9.6h6.8z"/></svg>
-        Market
-      </a>
-      <button type="button" class="nav-positions" [class.is-on]="positionsOpen()" (click)="togglePositions()">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
-        Positions
-      </button>
+      @if (allowsAngel()) {
+        <a class="nav-market" routerLink="/angel/market" [class.is-active]="angelMenu()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 6.6H21l-5.5 4 2.1 6.4L12 16.8 6.4 20l2.1-6.4L3 9.6h6.8z"/></svg>
+          Angel One
+        </a>
+      }
+      @if (allowsKotak()) {
+        <a class="nav-market" routerLink="/kotak/market" [class.is-active]="kotakMenu()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="M8 15V9M12 15V7M16 15v-4"/></svg>
+          Kotak Neo
+        </a>
+      }
     </nav>
 
     <div class="topbar-spacer"></div>
@@ -52,8 +52,12 @@
     </div>
   </header>
 
-  @if (showPositions()) {
-    <app-positions [docked]="true" (hide)="positionsOpen.set(false)" />
+  @if (angelMenu() || kotakMenu()) {
+    <nav class="sub-nav">
+      <a [routerLink]="angelMenu() ? '/angel/market' : '/kotak/market'" routerLinkActive="is-active">Market</a>
+      <a [routerLink]="angelMenu() ? '/angel/positions' : '/kotak/positions'" routerLinkActive="is-active">Positions</a>
+      <a [routerLink]="angelMenu() ? '/angel/report' : '/kotak/report'" routerLinkActive="is-active">Report</a>
+    </nav>
   }
 
   <div class="workspace">
@@ -69,9 +73,83 @@
     </div>
 
     <aside class="settings" [class.is-off]="angelActive()">
+      @if (reportActive() && angelMenu()) {
+        <section class="angel-client report-connect">
+          <div class="angel-side-head">
+            <span class="kicker">Angel One</span>
+            <strong>Client</strong>
+            <span class="status-pill" [class.is-live]="angel.connected()">{{ angel.connected() ? angel.status() : 'Signed out' }}</span>
+            @if (angel.connected()) {
+              <button type="button" class="ghost-btn" (click)="disconnectAngel()">Sign out</button>
+            } @else {
+              <button type="button" class="lot-apply" [disabled]="angelConnecting()" (click)="connectAngel()">{{ angelConnecting() ? 'Connecting' : 'Connect' }}</button>
+            }
+          </div>
+          <section class="angel-connect">
+            <label>
+              Client code
+              <input [value]="angelCode()" (input)="angelCode.set(textFrom($event))" autocomplete="username" />
+            </label>
+            <label>
+              API key
+              <input [value]="angelKey()" (input)="angelKey.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <label>
+              PIN
+              <input type="password" [value]="angelPin()" (input)="angelPin.set(textFrom($event))" autocomplete="current-password" />
+            </label>
+            <label>
+              TOTP
+              <input inputmode="numeric" maxlength="6" [value]="angelTotp()" (input)="angelTotp.set(textFrom($event))" autocomplete="one-time-code" />
+            </label>
+          </section>
+          @if (angelError()) { <p class="form-error">{{ angelError() }}</p> }
+        </section>
+      } @else if (reportActive() && kotakMenu()) {
+        <section class="angel-client report-connect">
+          <div class="angel-side-head">
+            <span class="kicker">Kotak Neo</span>
+            <strong>Client</strong>
+            <span class="status-pill" [class.is-live]="kotak.connected()">{{ kotak.connected() ? kotak.status() : 'Signed out' }}</span>
+            @if (kotak.connected()) {
+              <button type="button" class="ghost-btn" (click)="disconnectKotak()">Sign out</button>
+            } @else {
+              <button type="button" class="lot-apply" [disabled]="kotakConnecting()" (click)="connectKotak()">{{ kotakConnecting() ? 'Connecting' : 'Connect' }}</button>
+            }
+          </div>
+          <section class="angel-connect">
+            <label>
+              Mobile
+              <input [value]="kotakMobile()" (input)="kotakMobile.set(textFrom($event))" autocomplete="tel" />
+            </label>
+            <label>
+              UCC
+              <input [value]="kotakUcc()" (input)="kotakUcc.set(textFrom($event))" autocomplete="username" />
+            </label>
+            <label>
+              Access token
+              <input [value]="kotakToken()" (input)="kotakToken.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <label>
+              MPIN
+              <input type="password" maxlength="6" inputmode="numeric" [value]="kotakMpin()" (input)="kotakMpin.set(textFrom($event))" autocomplete="current-password" />
+            </label>
+            <label>
+              TOTP
+              <input inputmode="numeric" maxlength="6" [value]="kotakTotp()" (input)="kotakTotp.set(textFrom($event))" autocomplete="one-time-code" />
+            </label>
+          </section>
+          @if (kotakError()) { <p class="form-error">{{ kotakError() }}</p> }
+        </section>
+      } @else {
       <span class="kicker">Settings</span>
       <div class="settings-tabs" role="tablist">
-        <button type="button" role="tab" [class.is-on]="settingsTab() === 'angel'" (click)="settingsTab.set('angel')">Angel</button>
+        @if (allowsAngel()) {
+          <button type="button" role="tab" [class.is-on]="settingsTab() === 'angel'" (click)="settingsTab.set('angel')">Angel</button>
+        }
+        @if (allowsKotak()) {
+          <button type="button" role="tab" [class.is-on]="settingsTab() === 'kotak'" (click)="settingsTab.set('kotak')">Kotak</button>
+        }
         <button type="button" role="tab" [class.is-on]="settingsTab() === 'account'" (click)="settingsTab.set('account')">Account</button>
         <button type="button" role="tab" [class.is-on]="settingsTab() === 'trade'" (click)="settingsTab.set('trade')">Trade</button>
       </div>
@@ -96,6 +174,32 @@
             <button type="button" class="settings-save" (click)="saveAngel()">Save Angel</button>
             @if (angelError()) { <p class="form-error">{{ angelError() }}</p> }
             @if (angelNote()) { <p class="settings-ok">{{ angelNote() }}</p> }
+          </div>
+        </section>
+      } @else if (settingsTab() === 'kotak') {
+        <section class="settings-panel">
+          <h2>Kotak Neo</h2>
+          <p class="settings-note">Saved in the database for {{ auth.user()?.displayName || 'this account' }} only. TOTP is entered at connect and is not saved.</p>
+          <div class="settings-stack">
+            <label>
+              Mobile
+              <input [value]="kotakMobile()" (input)="kotakMobile.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <label>
+              UCC
+              <input [value]="kotakUcc()" (input)="kotakUcc.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <label>
+              Access token
+              <input [value]="kotakToken()" (input)="kotakToken.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <label>
+              MPIN
+              <input type="password" maxlength="6" inputmode="numeric" [value]="kotakMpin()" (input)="kotakMpin.set(textFrom($event))" autocomplete="off" />
+            </label>
+            <button type="button" class="settings-save" (click)="saveKotak()">Save Kotak</button>
+            @if (kotakError()) { <p class="form-error">{{ kotakError() }}</p> }
+            @if (kotakNote()) { <p class="settings-ok">{{ kotakNote() }}</p> }
           </div>
         </section>
       } @else if (settingsTab() === 'account') {
@@ -190,6 +294,7 @@
           @if (tradeError()) { <p class="form-error">{{ tradeError() }}</p> }
           @if (tradeNote()) { <p class="settings-ok">{{ tradeNote() }}</p> }
         </section>
+      }
       }
     </aside>
   </div>

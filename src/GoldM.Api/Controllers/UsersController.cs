@@ -60,6 +60,11 @@ public class UsersController(GoldMDbContext db) : ControllerBase
             return BadRequest(new { message = expiryError });
         }
 
+        if (!request.AllowAngel && !request.AllowKotak)
+        {
+            return BadRequest(new { message = "Choose at least one platform." });
+        }
+
         var role = NormalizeRole(request.Role);
         var user = new AppUser
         {
@@ -68,6 +73,8 @@ public class UsersController(GoldMDbContext db) : ControllerBase
             IsActive = true,
             AllowMultipleDevices = role == "Admin" || request.AllowMultipleDevices,
             LiveTrading = request.LiveTrading,
+            AllowAngel = request.AllowAngel,
+            AllowKotak = request.AllowKotak,
             ExpiresOn = expires,
             CreatedAt = DateTime.UtcNow
         };
@@ -156,6 +163,16 @@ public class UsersController(GoldMDbContext db) : ControllerBase
         {
             user.LiveTrading = liveTrading;
         }
+
+        var allowAngel = request.AllowAngel ?? user.AllowAngel;
+        var allowKotak = request.AllowKotak ?? user.AllowKotak;
+        if (!allowAngel && !allowKotak)
+        {
+            return BadRequest(new { message = "Choose at least one platform." });
+        }
+
+        user.AllowAngel = allowAngel;
+        user.AllowKotak = allowKotak;
 
         await db.SaveChangesAsync(cancellationToken);
         return Ok(AuthController.ToResponse(user));

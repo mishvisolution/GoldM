@@ -15,9 +15,9 @@
   } @else {
     <section class="hero compact">
       <div>
-        <span class="kicker">Angel One</span>
+        <span class="kicker">{{ broker() === 'kotak' ? 'Kotak Neo' : 'Angel One' }}</span>
         <h1>Positions</h1>
-        <p>Open positions and profit or loss from the Angel One position book.</p>
+        <p>Open positions and profit or loss from the {{ broker() === 'kotak' ? 'Kotak Neo' : 'Angel One' }} position book.</p>
       </div>
       <div class="hero-side">
         @if (updatedAt()) {
@@ -54,7 +54,7 @@
     } @else if (error()) {
       <p class="form-error">{{ error() }}</p>
     } @else if (rows().length === 0) {
-      <p class="empty">No positions in the Angel One book.</p>
+      <p class="empty">No positions in the {{ broker() === 'kotak' ? 'Kotak Neo' : 'Angel One' }} book.</p>
     } @else {
       <section class="panel">
         <div class="table-wrap">

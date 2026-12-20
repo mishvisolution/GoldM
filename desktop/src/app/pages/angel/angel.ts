@@ -9,6 +9,7 @@ import { RunningStrikes } from '../../core/running-strikes';
 import { currentUserId, readUserItem, writeUserItem } from '../../core/user-store';
 import { decideLot, emptyPlan, filterStep, FilterStep, LotPlan, TradeWindow } from '../../core/lot-plan';
 import { MarketService } from '../../core/market.service';
+import { ReportService } from '../../core/report.service';
 import { Commodity, GoldMiniContract } from '../../core/models';
 import { AlgoRound, AlgoView } from '../../core/strike-plan';
 import { TradeSettings } from '../../core/trade-settings';
@@ -73,6 +74,7 @@ export class AngelPage implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   readonly angel = inject(AngelService);
   readonly trade = inject(TradeSettings);
+  private readonly report = inject(ReportService);
   readonly popup = signal(this.route.snapshot.queryParamMap.has('strike'));
   @ViewChild('commodityPick') private commodityPick?: ElementRef<HTMLSelectElement>;
   private feedStop: (() => void) | undefined;
@@ -126,11 +128,27 @@ export class AngelPage implements OnInit, OnDestroy {
   constructor() {
     effect(() => this.followBoards());
     effect(() => {
+      const expiry = this.expiry();
+      const live = this.liveTrading();
+      if (!expiry) return;
+      for (const board of this.boards()) {
+        const contract = this.contractOf(board);
+        if (!contract || board.rounds.length === 0) continue;
+        this.report.rememberRounds(expiry, board.strike, board.side, contract, board.rounds, live);
+      }
+    });
+    effect(() => {
       if (!this.popup() || !this.rememberReady) return;
       const board = this.boards()[0];
       const expiry = this.expiry();
       if (!board || !expiry) return;
       saveBoardState(expiry, board);
+    });
+    effect(() => {
+      if (this.popup()) return;
+      const expiry = this.expiry();
+      if (!expiry) return;
+      for (const board of this.boards()) saveBoardState(expiry, board);
     });
   }
 
@@ -164,7 +182,9 @@ export class AngelPage implements OnInit, OnDestroy {
     this.pin.set(this.angel.brokerPin());
     void this.auth.refresh();
     void this.loadChain();
-    if (this.angel.connected()) this.angel.resume();
+    if (this.angel.connected()) {
+      this.angel.resume();
+    }
   }
 
   ngOnDestroy(): void {
@@ -355,7 +375,7 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   liveTrading(): boolean {
-    return this.auth.user()?.liveTrading === true;
+    return this.auth.user()?.liveTrading === true && this.auth.user()?.allowAngel !== false;
   }
 
   liveLocked(): boolean {

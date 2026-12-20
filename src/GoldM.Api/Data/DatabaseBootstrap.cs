@@ -98,6 +98,12 @@ public static class DatabaseBootstrap
         IF COL_LENGTH(N'dbo.Users', N'LiveTrading') IS NULL
             ALTER TABLE dbo.Users ADD LiveTrading BIT NOT NULL CONSTRAINT DF_Users_LiveTrading DEFAULT (0);
 
+        IF COL_LENGTH(N'dbo.Users', N'AllowAngel') IS NULL
+            ALTER TABLE dbo.Users ADD AllowAngel BIT NOT NULL CONSTRAINT DF_Users_AllowAngel DEFAULT (1);
+
+        IF COL_LENGTH(N'dbo.Users', N'AllowKotak') IS NULL
+            ALTER TABLE dbo.Users ADD AllowKotak BIT NOT NULL CONSTRAINT DF_Users_AllowKotak DEFAULT (1);
+
         IF COL_LENGTH(N'dbo.Users', N'BoundMachineId') IS NULL
             ALTER TABLE dbo.Users ADD BoundMachineId NVARCHAR(80) NULL;
 
@@ -112,6 +118,18 @@ public static class DatabaseBootstrap
 
         IF COL_LENGTH(N'dbo.Users', N'AngelPin') IS NULL
             ALTER TABLE dbo.Users ADD AngelPin NVARCHAR(40) NULL;
+
+        IF COL_LENGTH(N'dbo.Users', N'KotakMobile') IS NULL
+            ALTER TABLE dbo.Users ADD KotakMobile NVARCHAR(20) NULL;
+
+        IF COL_LENGTH(N'dbo.Users', N'KotakUcc') IS NULL
+            ALTER TABLE dbo.Users ADD KotakUcc NVARCHAR(20) NULL;
+
+        IF COL_LENGTH(N'dbo.Users', N'KotakAccessToken') IS NULL
+            ALTER TABLE dbo.Users ADD KotakAccessToken NVARCHAR(400) NULL;
+
+        IF COL_LENGTH(N'dbo.Users', N'KotakMpin') IS NULL
+            ALTER TABLE dbo.Users ADD KotakMpin NVARCHAR(20) NULL;
 
         EXEC(N'UPDATE dbo.Users SET Role = N''Admin'' WHERE UserName = N''admin'' AND Role <> N''Admin'';');
 
@@ -147,7 +165,82 @@ public static class DatabaseBootstrap
                 Minutes3 DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Minutes3 DEFAULT (0),
                 CONSTRAINT FK_UserTradeSettings_Users FOREIGN KEY (UserId) REFERENCES dbo.Users(UserId)
             );
-        END
+        END;
+
+        IF OBJECT_ID(N'dbo.MarketLots', N'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.MarketLots (
+                MarketLotId BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_MarketLots PRIMARY KEY,
+                UserId INT NOT NULL,
+                ClientKey NVARCHAR(80) NOT NULL,
+                Symbol NVARCHAR(80) NOT NULL,
+                Token NVARCHAR(40) NOT NULL,
+                Expiry NVARCHAR(40) NOT NULL,
+                Strike DECIMAL(18,4) NOT NULL,
+                Side NVARCHAR(4) NOT NULL,
+                Lots DECIMAL(18,4) NOT NULL CONSTRAINT DF_MarketLots_Lots DEFAULT (1),
+                LotSize INT NOT NULL CONSTRAINT DF_MarketLots_LotSize DEFAULT (1),
+                BoughtAt DATETIME2 NOT NULL,
+                SoldAt DATETIME2 NULL,
+                BuyPrice DECIMAL(18,4) NOT NULL,
+                SellPrice DECIMAL(18,4) NULL,
+                Profit DECIMAL(18,4) NULL,
+                Status NVARCHAR(10) NOT NULL CONSTRAINT DF_MarketLots_Status DEFAULT (N'Hold'),
+                Scenario NVARCHAR(20) NOT NULL CONSTRAINT DF_MarketLots_Scenario DEFAULT (N''),
+                Live BIT NOT NULL CONSTRAINT DF_MarketLots_Live DEFAULT (0),
+                CONSTRAINT FK_MarketLots_Users FOREIGN KEY (UserId) REFERENCES dbo.Users(UserId),
+                CONSTRAINT UQ_MarketLots_User_Client UNIQUE (UserId, ClientKey)
+            );
+            CREATE INDEX IX_MarketLots_User_BoughtAt ON dbo.MarketLots(UserId, BoughtAt DESC);
+        END;
+
+        IF OBJECT_ID(N'dbo.AngelOrders', N'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.AngelOrders (
+                AngelOrderId BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AngelOrders PRIMARY KEY,
+                UserId INT NOT NULL,
+                OrderId NVARCHAR(40) NOT NULL,
+                UniqueOrderId NVARCHAR(80) NOT NULL CONSTRAINT DF_AngelOrders_Unique DEFAULT (N''),
+                Symbol NVARCHAR(80) NOT NULL,
+                Token NVARCHAR(40) NOT NULL CONSTRAINT DF_AngelOrders_Token DEFAULT (N''),
+                Exchange NVARCHAR(20) NOT NULL CONSTRAINT DF_AngelOrders_Exchange DEFAULT (N''),
+                Side NVARCHAR(8) NOT NULL,
+                OrderType NVARCHAR(20) NOT NULL CONSTRAINT DF_AngelOrders_Type DEFAULT (N''),
+                Product NVARCHAR(20) NOT NULL CONSTRAINT DF_AngelOrders_Product DEFAULT (N''),
+                Quantity DECIMAL(18,4) NOT NULL,
+                FilledQty DECIMAL(18,4) NOT NULL,
+                Price DECIMAL(18,4) NOT NULL,
+                AveragePrice DECIMAL(18,4) NOT NULL,
+                Status NVARCHAR(30) NOT NULL,
+                OrderedAt DATETIME2 NOT NULL,
+                Strike DECIMAL(18,4) NULL,
+                OptionType NVARCHAR(8) NOT NULL CONSTRAINT DF_AngelOrders_Option DEFAULT (N''),
+                Expiry NVARCHAR(40) NOT NULL CONSTRAINT DF_AngelOrders_Expiry DEFAULT (N''),
+                LotSize INT NULL,
+                Note NVARCHAR(300) NOT NULL CONSTRAINT DF_AngelOrders_Note DEFAULT (N''),
+                CONSTRAINT FK_AngelOrders_Users FOREIGN KEY (UserId) REFERENCES dbo.Users(UserId),
+                CONSTRAINT UQ_AngelOrders_User_Order UNIQUE (UserId, OrderId)
+            );
+            CREATE INDEX IX_AngelOrders_User_OrderedAt ON dbo.AngelOrders(UserId, OrderedAt DESC);
+        END;
+
+        IF OBJECT_ID(N'dbo.AngelFills', N'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.AngelFills (
+                AngelFillId BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AngelFills PRIMARY KEY,
+                UserId INT NOT NULL,
+                OrderId NVARCHAR(40) NOT NULL,
+                FillId NVARCHAR(40) NOT NULL,
+                Symbol NVARCHAR(80) NOT NULL,
+                Side NVARCHAR(8) NOT NULL,
+                FillPrice DECIMAL(18,4) NOT NULL,
+                FillSize DECIMAL(18,4) NOT NULL,
+                FilledAt DATETIME2 NOT NULL,
+                CONSTRAINT FK_AngelFills_Users FOREIGN KEY (UserId) REFERENCES dbo.Users(UserId),
+                CONSTRAINT UQ_AngelFills_User_Fill UNIQUE (UserId, OrderId, FillId)
+            );
+            CREATE INDEX IX_AngelFills_User_FilledAt ON dbo.AngelFills(UserId, FilledAt DESC);
+        END;
         """;
 
     public static async Task EnsureCreatedAsync(string connectionString, CancellationToken cancellationToken = default)

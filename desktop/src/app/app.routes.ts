@@ -1,6 +1,14 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { CanActivateFn, Router, Routes } from '@angular/router';
 import { authGuard } from './core/auth.guard';
 import { leaveLiveTrade } from './core/desk-lock';
+import { angelGuard, kotakGuard } from './core/platform.guard';
+import { allowsAngel, reportPath } from './core/platforms';
+import { SessionStore } from './core/session.store';
+
+const reportRedirect: CanActivateFn = () => inject(Router).createUrlTree([reportPath(inject(SessionStore).user())]);
+const positionsRedirect: CanActivateFn = () =>
+  inject(Router).createUrlTree([allowsAngel(inject(SessionStore).user()) ? '/angel/positions' : '/kotak/positions']);
 
 export const routes: Routes = [
   {
@@ -19,7 +27,7 @@ export const routes: Routes = [
   },
   {
     path: 'strike',
-    canActivate: [authGuard],
+    canActivate: [authGuard, angelGuard],
     canDeactivate: [leaveLiveTrade],
     loadComponent: () => import('./pages/angel/angel').then((m) => m.AngelPage)
   },
@@ -39,16 +47,53 @@ export const routes: Routes = [
       },
       {
         path: 'logs',
-        loadComponent: () => import('./pages/logs/logs').then((m) => m.LogsPage)
+        pathMatch: 'full',
+        canActivate: [reportRedirect],
+        loadComponent: () => import('./pages/redirect/redirect').then((m) => m.RedirectPage)
       },
       {
-        path: 'angel',
+        path: 'positions',
+        pathMatch: 'full',
+        canActivate: [positionsRedirect],
+        loadComponent: () => import('./pages/redirect/redirect').then((m) => m.RedirectPage)
+      },
+      { path: 'angel', pathMatch: 'full', redirectTo: 'angel/market' },
+      {
+        path: 'angel/market',
+        canActivate: [angelGuard],
         canDeactivate: [leaveLiveTrade],
         loadComponent: () => import('./pages/angel/angel').then((m) => m.AngelPage)
       },
       {
-        path: 'positions',
+        path: 'angel/positions',
+        canActivate: [angelGuard],
+        data: { broker: 'angel' },
         loadComponent: () => import('./pages/positions/positions').then((m) => m.PositionsPage)
+      },
+      {
+        path: 'angel/report',
+        canActivate: [angelGuard],
+        data: { broker: 'angel' },
+        loadComponent: () => import('./pages/logs/logs').then((m) => m.LogsPage)
+      },
+      { path: 'kotak', pathMatch: 'full', redirectTo: 'kotak/market' },
+      {
+        path: 'kotak/market',
+        canActivate: [kotakGuard],
+        canDeactivate: [leaveLiveTrade],
+        loadComponent: () => import('./pages/kotak/kotak').then((m) => m.KotakPage)
+      },
+      {
+        path: 'kotak/positions',
+        canActivate: [kotakGuard],
+        data: { broker: 'kotak' },
+        loadComponent: () => import('./pages/positions/positions').then((m) => m.PositionsPage)
+      },
+      {
+        path: 'kotak/report',
+        canActivate: [kotakGuard],
+        data: { broker: 'kotak' },
+        loadComponent: () => import('./pages/logs/logs').then((m) => m.LogsPage)
       },
       {
         path: 'users',

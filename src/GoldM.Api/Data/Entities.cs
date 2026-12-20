@@ -12,10 +12,16 @@ public class AppUser
     public string Role { get; set; } = "User";
     public bool AllowMultipleDevices { get; set; }
     public bool LiveTrading { get; set; }
+    public bool AllowAngel { get; set; } = true;
+    public bool AllowKotak { get; set; } = true;
     public string? BoundMachineId { get; set; }
     public string? AngelClientCode { get; set; }
     public string? AngelApiKey { get; set; }
     public string? AngelPin { get; set; }
+    public string? KotakMobile { get; set; }
+    public string? KotakUcc { get; set; }
+    public string? KotakAccessToken { get; set; }
+    public string? KotakMpin { get; set; }
     public bool IsActive { get; set; }
     public DateTime? ExpiresOn { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -92,5 +98,68 @@ public class LotTrade
     public decimal? Profit { get; set; }
     public string Status { get; set; } = "Hold";
     public string Scenario { get; set; } = "";
+    public AppUser? User { get; set; }
+}
+
+public class MarketLot
+{
+    public long MarketLotId { get; set; }
+    public int UserId { get; set; }
+    public string ClientKey { get; set; } = "";
+    public string Symbol { get; set; } = "";
+    public string Token { get; set; } = "";
+    public string Expiry { get; set; } = "";
+    public decimal Strike { get; set; }
+    public string Side { get; set; } = "";
+    public decimal Lots { get; set; } = 1;
+    public int LotSize { get; set; } = 1;
+    public DateTime BoughtAt { get; set; }
+    public DateTime? SoldAt { get; set; }
+    public decimal BuyPrice { get; set; }
+    public decimal? SellPrice { get; set; }
+    public decimal? Profit { get; set; }
+    public string Status { get; set; } = "Hold";
+    public string Scenario { get; set; } = "";
+    public bool Live { get; set; }
+    public AppUser? User { get; set; }
+}
+
+public class AngelOrder
+{
+    public long AngelOrderId { get; set; }
+    public int UserId { get; set; }
+    public string OrderId { get; set; } = "";
+    public string UniqueOrderId { get; set; } = "";
+    public string Symbol { get; set; } = "";
+    public string Token { get; set; } = "";
+    public string Exchange { get; set; } = "";
+    public string Side { get; set; } = "";
+    public string OrderType { get; set; } = "";
+    public string Product { get; set; } = "";
+    public decimal Quantity { get; set; }
+    public decimal FilledQty { get; set; }
+    public decimal Price { get; set; }
+    public decimal AveragePrice { get; set; }
+    public string Status { get; set; } = "";
+    public DateTime OrderedAt { get; set; }
+    public decimal? Strike { get; set; }
+    public string OptionType { get; set; } = "";
+    public string Expiry { get; set; } = "";
+    public int? LotSize { get; set; }
+    public string Note { get; set; } = "";
+    public AppUser? User { get; set; }
+}
+
+public class AngelFill
+{
+    public long AngelFillId { get; set; }
+    public int UserId { get; set; }
+    public string OrderId { get; set; } = "";
+    public string FillId { get; set; } = "";
+    public string Symbol { get; set; } = "";
+    public string Side { get; set; } = "";
+    public decimal FillPrice { get; set; }
+    public decimal FillSize { get; set; }
+    public DateTime FilledAt { get; set; }
     public AppUser? User { get; set; }
 }

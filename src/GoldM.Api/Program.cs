@@ -1,6 +1,7 @@
 using System.Text;
 using GoldM.Api.Data;
 using GoldM.Api.Security;
+using GoldM.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -33,6 +34,11 @@ builder.Services.AddDbContext<GoldMDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("GoldM")));
 builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddHttpClient("kotak", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddSingleton<KotakSessionStore>();
 
 var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key is missing.");
 builder.Services

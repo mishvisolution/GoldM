@@ -12,6 +12,7 @@ const QUOTE_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/marke
 const ORDER_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/placeOrder';
 const MODIFY_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/modifyOrder';
 const ORDER_BOOK_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/getOrderBook';
+const TRADE_BOOK_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/getTradeBook';
 const POSITION_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/order/v1/getPosition';
 const RMS_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/user/v1/getRMS';
 const CANDLE_URL = 'https://apiconnect.angelone.in/rest/secure/angelbroking/historical/v1/getCandleData';
@@ -100,6 +101,9 @@ export class AngelService {
   private paused = false;
   private lastQuoteAt = 0;
   private quoteChain: Promise<void> = Promise.resolve();
+  private bookChain: Promise<void> = Promise.resolve();
+  private readonly lastBookAt = new Map<string, number>();
+  private historyWait: Promise<{ orders: AngelOrderSave[]; fills: AngelFillSave[] }> | null = null;
   private readonly tickAt = new Map<string, number>();
   private readonly resting = new Map<string, string>();
 
@@ -359,6 +363,59 @@ export class AngelService {
     return [...unique.values()];
   }
 
+  async orderHistory(): Promise<{ orders: AngelOrderSave[]; fills: AngelFillSave[] }> {
+    if (this.historyWait) return this.historyWait;
+    this.historyWait = this.readOrderHistory().finally(() => {
+      this.historyWait = null;
+    });
+    return this.historyWait;
+  }
+
+  private async readOrderHistory(): Promise<{ orders: AngelOrderSave[]; fills: AngelFillSave[] }> {
+    const session = this.session;
+    if (!session) throw new Error('Connect to Angel One on Market first.');
+    const orderBody = await this.bookFetch<AngelOrderBookBody>(ORDER_BOOK_URL);
+    const tradeBody = await this.bookFetch<TradeBookBody>(TRADE_BOOK_URL);
+    if (orderBody.status === false && !/no data|no order/i.test(orderBody.message || '')) {
+      throw new Error(orderBody.message || 'The Angel One order book could not be loaded.');
+    }
+    if (tradeBody.status === false && !/no data|no trade/i.test(tradeBody.message || '')) {
+      throw new Error(tradeBody.message || 'The Angel One trade book could not be loaded.');
+    }
+    const rawOrders = Array.isArray(orderBody.data) ? orderBody.data : [];
+    const rawFills = Array.isArray(tradeBody.data) ? tradeBody.data : [];
+    const orders = rawOrders.map(mapOrder).filter((row): row is AngelOrderSave => !!row);
+    const dayByOrder = new Map(orders.map((order) => [order.orderId, localDay(new Date(order.orderedAt))]));
+    const bookDay = orders.length > 0 ? localDay(new Date(orders[0].orderedAt)) : localDay(new Date());
+    return {
+      orders,
+      fills: rawFills.map((row) => mapFill(row, dayByOrder.get(String(row.orderid || '').trim()) || bookDay)).filter((row): row is AngelFillSave => !!row)
+    };
+  }
+
+  private bookFetch<T>(url: string): Promise<T> {
+    const session = this.session;
+    if (!session) return Promise.reject(new Error('Connect to Angel One first.'));
+    const run = this.bookChain.then(async () => {
+      if (this.session !== session) throw new Error('Signed out');
+      const waitMs = 1100 - (Date.now() - (this.lastBookAt.get(url) ?? 0));
+      if (waitMs > 0) await wait(waitMs);
+      if (this.session !== session) throw new Error('Signed out');
+      this.lastBookAt.set(url, Date.now());
+      try {
+        return await angelFetch<T>(url, { headers: headers(session.apiKey, session.jwt) });
+      } catch (error) {
+        if (!(error instanceof Error) || !/\(403\)/.test(error.message)) throw error;
+        await wait(1200);
+        if (this.session !== session) throw new Error('Signed out');
+        this.lastBookAt.set(url, Date.now());
+        return angelFetch<T>(url, { headers: headers(session.apiKey, session.jwt) });
+      }
+    });
+    this.bookChain = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   async positions(): Promise<AngelPosition[]> {
     const session = this.session;
     if (!session) throw new Error('Connect to Angel One on Market first.');
@@ -551,7 +608,7 @@ export class AngelService {
   private async lookupOrder(orderId: string): Promise<OrderRow | null> {
     const session = this.session;
     if (!session) return null;
-    const body = await angelFetch<OrderBookBody>(ORDER_BOOK_URL, { headers: headers(session.apiKey, session.jwt) });
+    const body = await this.bookFetch<OrderBookBody>(ORDER_BOOK_URL);
     return (body.data ?? []).find((row) => String(row.orderid || row.orderId || '') === orderId) ?? null;
   }
 
@@ -775,7 +832,7 @@ async function angelFetch<T>(url: string, init: RequestInit): Promise<T> {
     throw new Error('Angel One could not be reached.');
   }
   const body = await response.json().catch(() => null) as (T & { message?: string; status?: boolean }) | null;
-  if (!response.ok) throw new Error(body?.message || 'Angel One rejected the request.');
+  if (!response.ok) throw new Error(body?.message || `Angel One rejected the request (${response.status}).`);
   if (!body) throw new Error('Angel One returned an empty response.');
   return body;
 }
@@ -970,6 +1027,159 @@ interface OrderBookBody {
   status?: boolean;
   message?: string;
   data?: OrderRow[];
+}
+
+export interface AngelOrderSave {
+  orderId: string;
+  uniqueOrderId: string;
+  symbol: string;
+  token: string;
+  exchange: string;
+  side: string;
+  orderType: string;
+  product: string;
+  quantity: number;
+  filledQty: number;
+  price: number;
+  averagePrice: number;
+  status: string;
+  orderedAt: string;
+  strike: number | null;
+  optionType: string;
+  expiry: string;
+  lotSize: number | null;
+  note: string;
+}
+
+export interface AngelFillSave {
+  orderId: string;
+  fillId: string;
+  symbol: string;
+  side: string;
+  fillPrice: number;
+  fillSize: number;
+  filledAt: string;
+}
+
+interface AngelOrderBookBody {
+  status?: boolean;
+  message?: string;
+  data?: AngelOrderBookRow[] | null;
+}
+
+interface AngelOrderBookRow {
+  orderid?: string | number;
+  orderId?: string | number;
+  uniqueorderid?: string;
+  tradingsymbol?: string;
+  symboltoken?: string;
+  exchange?: string;
+  transactiontype?: string;
+  ordertype?: string;
+  producttype?: string;
+  quantity?: string | number;
+  filledshares?: string | number;
+  price?: string | number;
+  averageprice?: string | number;
+  status?: string;
+  orderstatus?: string;
+  updatetime?: string;
+  exchtime?: string;
+  strikeprice?: string | number;
+  optiontype?: string;
+  expirydate?: string;
+  lotsize?: string | number;
+  text?: string;
+}
+
+interface TradeBookBody {
+  status?: boolean;
+  message?: string;
+  data?: TradeBookRow[] | null;
+}
+
+interface TradeBookRow {
+  orderid?: string | number;
+  fillid?: string | number;
+  tradingsymbol?: string;
+  transactiontype?: string;
+  fillprice?: string | number;
+  fillsize?: string | number;
+  filltime?: string;
+}
+
+function mapOrder(row: AngelOrderBookRow): AngelOrderSave | null {
+  const orderId = String(row.orderid || row.orderId || '').trim();
+  const symbol = (row.tradingsymbol || '').trim();
+  const side = (row.transactiontype || '').trim().toUpperCase();
+  if (!orderId || !symbol || (side !== 'BUY' && side !== 'SELL')) return null;
+  const strike = Number(row.strikeprice);
+  const lotSize = Number(row.lotsize);
+  return {
+    orderId,
+    uniqueOrderId: (row.uniqueorderid || '').trim(),
+    symbol,
+    token: (row.symboltoken || '').trim(),
+    exchange: (row.exchange || '').trim(),
+    side,
+    orderType: (row.ordertype || '').trim(),
+    product: (row.producttype || '').trim(),
+    quantity: money(String(row.quantity ?? '')),
+    filledQty: money(String(row.filledshares ?? '')),
+    price: money(String(row.price ?? '')),
+    averagePrice: money(String(row.averageprice ?? '')),
+    status: (row.orderstatus || row.status || '').trim(),
+    orderedAt: angelStamp(row.updatetime || row.exchtime || ''),
+    strike: Number.isFinite(strike) && strike > 0 ? strike : null,
+    optionType: (row.optiontype || '').trim(),
+    expiry: (row.expirydate || '').trim(),
+    lotSize: Number.isFinite(lotSize) && lotSize > 0 ? lotSize : null,
+    note: (row.text || '').trim()
+  };
+}
+
+function mapFill(row: TradeBookRow, day: string): AngelFillSave | null {
+  const orderId = String(row.orderid || '').trim();
+  const fillId = String(row.fillid || '').trim();
+  const symbol = (row.tradingsymbol || '').trim();
+  const side = (row.transactiontype || '').trim().toUpperCase();
+  const fillPrice = money(String(row.fillprice ?? ''));
+  const fillSize = money(String(row.fillsize ?? ''));
+  if (!orderId || !fillId || !symbol || (side !== 'BUY' && side !== 'SELL') || !(fillPrice > 0) || !(fillSize > 0)) return null;
+  return {
+    orderId,
+    fillId,
+    symbol,
+    side,
+    fillPrice,
+    fillSize,
+    filledAt: fillStamp(day, row.filltime || '')
+  };
+}
+
+function angelStamp(value: string): string {
+  const match = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(value.trim());
+  if (!match) return new Date().toISOString();
+  const month = monthIndex(match[2]);
+  if (month < 0) return new Date().toISOString();
+  const date = new Date(Number(match[3]), month, Number(match[1]), Number(match[4] || 0), Number(match[5] || 0), Number(match[6] || 0));
+  return date.toISOString();
+}
+
+function fillStamp(day: string, time: string): string {
+  const match = /^(\d{2}):(\d{2})(?::(\d{2}))?/.exec(time.trim());
+  const date = new Date(`${day}T00:00:00`);
+  if (match) date.setHours(Number(match[1]), Number(match[2]), Number(match[3] || 0), 0);
+  return date.toISOString();
+}
+
+function localDay(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function monthIndex(value: string): number {
+  return ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(value.slice(0, 3).toLowerCase());
 }
 
 interface QuoteBody {

@@ -1,10 +1,24 @@
 <section class="hero compact">
   <div>
-    <span class="kicker">Report</span>
-    <h1>Day-wise profit and loss</h1>
-    <p>Each lot, including a hold, grouped by day.</p>
+    <span class="kicker">{{ broker() === 'kotak' ? 'Kotak Neo' : 'Angel One' }}</span>
+    <h1>Transactions and profit or loss</h1>
+    <p>The last 30 days open first. Change the dates to check an earlier day, with each transaction and its profit or loss.</p>
   </div>
   <button type="button" class="ghost-btn" (click)="reload()">Refresh</button>
+</section>
+
+<section class="report-filter">
+  <label>
+    From
+    <input type="date" [value]="fromDate()" (input)="setFrom($event)" />
+  </label>
+  <label>
+    To
+    <input type="date" [value]="toDate()" (input)="setTo($event)" />
+  </label>
+  <button type="button" class="login-submit-btn slim" (click)="reload()">Show</button>
+  <button type="button" class="ghost-btn" (click)="showToday()">Today</button>
+  <button type="button" class="ghost-btn" (click)="showYesterday()">Yesterday</button>
 </section>
 
 @if (loading()) {
@@ -13,42 +27,224 @@
   <p class="form-error">{{ error() }}</p>
 }
 
-@if (!loading() && days().length === 0) {
-  <p class="empty">No lots yet.</p>
-}
-
-@for (day of days(); track day.key) {
-  <section class="panel">
-    <header class="panel-head">
-      <div>
-        <span class="kicker">{{ day.count }} lot{{ day.count === 1 ? '' : 's' }}</span>
-        <h2>{{ day.label }}</h2>
-      </div>
-      <strong [class.up]="day.profit > 0" [class.down]="day.profit < 0">{{ day.profit | number:'1.2-4' }}</strong>
-    </header>
+@if (broker() !== 'kotak') {
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <span class="kicker">Angel One report</span>
+      <h2>Order history</h2>
+    </div>
+    <strong [class.up]="angelTotals().net > 0" [class.down]="angelTotals().net < 0">{{ angelTotals().net | number:'1.2-2' }}</strong>
+  </header>
+  <p class="muted">Order history is loaded from Angel One. Profit and loss uses the filled buys and sells Angel One returns.</p>
+  @if (angelNote()) {
+    <p class="muted">{{ angelNote() }}</p>
+  }
+  <div class="report-kpis">
+    <article>
+      <span>Orders</span>
+      <strong>{{ angelTotals().count }}</strong>
+    </article>
+    <article>
+      <span>Profit</span>
+      <strong class="up">{{ angelTotals().profit | number:'1.2-2' }}</strong>
+    </article>
+    <article>
+      <span>Loss</span>
+      <strong class="down">{{ angelTotals().loss | number:'1.2-2' }}</strong>
+    </article>
+    <article>
+      <span>Net</span>
+      <strong [class.up]="angelTotals().net > 0" [class.down]="angelTotals().net < 0">{{ angelTotals().net | number:'1.2-2' }}</strong>
+    </article>
+  </div>
+  @if (!loading() && angelOrders().length === 0) {
+    <p class="empty">No Angel One orders for these dates.</p>
+  } @else if (angelOrders().length > 0) {
     <div class="table-wrap">
-      <table>
+      <table class="positions-table">
         <thead>
           <tr>
             <th>Time</th>
-            <th>Buy</th>
-            <th>Sell</th>
+            <th>Order</th>
+            <th>Symbol</th>
+            <th>Side</th>
+            <th>Type</th>
+            <th>Product</th>
+            <th>Qty</th>
+            <th>Filled</th>
+            <th>Price</th>
+            <th>Average</th>
             <th>Status</th>
-            <th>Profit / Loss</th>
+            <th>Expiry</th>
+            <th>Strike</th>
+            <th>Note</th>
           </tr>
         </thead>
         <tbody>
-          @for (trade of day.trades; track trade.lotTradeId) {
-            <tr [class.is-hold]="(trade.status || (trade.soldAt ? 'Sold' : 'Hold')) === 'Hold'">
-              <td>{{ (trade.soldAt || trade.boughtAt) | date:'HH:mm:ss' }}</td>
-              <td>{{ trade.buyPrice | number:'1.2-4' }}</td>
-              <td>{{ trade.sellPrice | number:'1.2-4' }}</td>
-              <td><span class="hold-pill" [class.is-sold]="(trade.status || (trade.soldAt ? 'Sold' : 'Hold')) !== 'Hold'">{{ trade.status || (trade.soldAt ? 'Sold' : 'Hold') }}</span></td>
-              <td [class.up]="(trade.profit ?? 0) > 0" [class.down]="(trade.profit ?? 0) < 0">{{ trade.profit | number:'1.2-4' }}</td>
+          @for (row of angelOrders(); track row.orderId) {
+            <tr>
+              <td>{{ row.orderedAt | date:'dd MMM yyyy HH:mm:ss' }}</td>
+              <td>{{ row.orderId }}</td>
+              <td>{{ row.symbol }}</td>
+              <td>{{ row.side }}</td>
+              <td>{{ row.orderType || '—' }}</td>
+              <td>{{ row.product || '—' }}</td>
+              <td>{{ row.quantity | number:'1.0-2' }}</td>
+              <td>{{ row.filledQty | number:'1.0-2' }}</td>
+              <td>{{ row.price | number:'1.2-2' }}</td>
+              <td>{{ row.averagePrice | number:'1.2-2' }}</td>
+              <td>{{ row.status || '—' }}</td>
+              <td>{{ row.expiry || '—' }}</td>
+              <td>{{ row.strike == null ? '—' : (row.strike | number:'1.0-2') }}</td>
+              <td>{{ row.note || '—' }}</td>
             </tr>
           }
         </tbody>
       </table>
     </div>
-  </section>
+  }
+  @if (angelFills().length > 0) {
+    <h3 class="report-sub">Filled trades</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Order</th>
+            <th>Symbol</th>
+            <th>Side</th>
+            <th>Fill price</th>
+            <th>Qty</th>
+            <th>Profit / Loss</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of angelFills(); track row.orderId + row.fillId) {
+            <tr>
+              <td>{{ row.filledAt | date:'dd MMM yyyy HH:mm:ss' }}</td>
+              <td>{{ row.orderId }}</td>
+              <td>{{ row.symbol }}</td>
+              <td>{{ row.side }}</td>
+              <td>{{ row.fillPrice | number:'1.2-2' }}</td>
+              <td>{{ row.fillSize | number:'1.0-2' }}</td>
+              <td [class.up]="(row.profit ?? 0) > 0" [class.down]="(row.profit ?? 0) < 0">{{ row.profit == null ? '—' : (row.profit | number:'1.2-2') }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+}
+
+@if (broker() === 'kotak') {
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <span class="kicker">Kotak Neo report</span>
+      <h2>Order history</h2>
+    </div>
+    <strong [class.up]="kotakTotals().net > 0" [class.down]="kotakTotals().net < 0">{{ kotakTotals().net | number:'1.2-2' }}</strong>
+  </header>
+  <p class="muted">Order history is loaded from Kotak Neo. Profit and loss uses the filled buys and sells Kotak Neo returns.</p>
+  @if (kotakNote()) {
+    <p class="muted">{{ kotakNote() }}</p>
+  }
+  <div class="report-kpis">
+    <article>
+      <span>Orders</span>
+      <strong>{{ kotakTotals().count }}</strong>
+    </article>
+    <article>
+      <span>Profit</span>
+      <strong class="up">{{ kotakTotals().profit | number:'1.2-2' }}</strong>
+    </article>
+    <article>
+      <span>Loss</span>
+      <strong class="down">{{ kotakTotals().loss | number:'1.2-2' }}</strong>
+    </article>
+    <article>
+      <span>Net</span>
+      <strong [class.up]="kotakTotals().net > 0" [class.down]="kotakTotals().net < 0">{{ kotakTotals().net | number:'1.2-2' }}</strong>
+    </article>
+  </div>
+  @if (!loading() && kotakOrders().length === 0) {
+    <p class="empty">No Kotak Neo orders for these dates.</p>
+  } @else if (kotakOrders().length > 0) {
+    <div class="table-wrap">
+      <table class="positions-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Order</th>
+            <th>Symbol</th>
+            <th>Side</th>
+            <th>Type</th>
+            <th>Product</th>
+            <th>Qty</th>
+            <th>Filled</th>
+            <th>Price</th>
+            <th>Average</th>
+            <th>Status</th>
+            <th>Expiry</th>
+            <th>Strike</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of kotakOrders(); track row.orderId) {
+            <tr>
+              <td>{{ row.orderedAt | date:'dd MMM yyyy HH:mm:ss' }}</td>
+              <td>{{ row.orderId }}</td>
+              <td>{{ row.symbol }}</td>
+              <td>{{ row.side }}</td>
+              <td>{{ row.orderType || '—' }}</td>
+              <td>{{ row.product || '—' }}</td>
+              <td>{{ row.quantity | number:'1.0-2' }}</td>
+              <td>{{ row.filledQty | number:'1.0-2' }}</td>
+              <td>{{ row.price | number:'1.2-2' }}</td>
+              <td>{{ row.averagePrice | number:'1.2-2' }}</td>
+              <td>{{ row.status || '—' }}</td>
+              <td>{{ row.expiry || '—' }}</td>
+              <td>{{ row.strike == null ? '—' : (row.strike | number:'1.0-2') }}</td>
+              <td>{{ row.note || '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+  @if (kotakFills().length > 0) {
+    <h3 class="report-sub">Filled trades</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Order</th>
+            <th>Symbol</th>
+            <th>Side</th>
+            <th>Fill price</th>
+            <th>Qty</th>
+            <th>Profit / Loss</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of kotakFills(); track row.orderId + row.fillId) {
+            <tr>
+              <td>{{ row.filledAt | date:'dd MMM yyyy HH:mm:ss' }}</td>
+              <td>{{ row.orderId }}</td>
+              <td>{{ row.symbol }}</td>
+              <td>{{ row.side }}</td>
+              <td>{{ row.fillPrice | number:'1.2-2' }}</td>
+              <td>{{ row.fillSize | number:'1.0-2' }}</td>
+              <td [class.up]="(row.profit ?? 0) > 0" [class.down]="(row.profit ?? 0) < 0">{{ row.profit == null ? '—' : (row.profit | number:'1.2-2') }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
 }
