@@ -204,15 +204,22 @@
               </div>
               <p>{{ board.trading ? board.view.note : 'Trading is stopped for this strike.' }}</p>
               <div class="sell-fifo">
-                <div class="strike-panel-head"><span>Last 15 Sell prices · FIFO · keeps updating after buy</span></div>
-                <div class="sell-fifo-row" [class.is-falling]="sellFalling(board)" [class.is-rising]="sellRising(board)">
-                  @for (price of sellSlots(board); track $index) {
-                    <span [class.is-empty]="price == null" [class.is-buy]="price != null && price === buySellOf(board)" [class.is-latest]="$index === 14 && price != null" [attr.title]="$index === 14 ? 'Newest' : price === buySellOf(board) ? 'Bought on this Sell' : null">{{ price == null ? '—' : (price | number:'1.2-2') }}</span>
-                  }
+                <div class="strike-panel-head" [class.is-collapsed]="!keepShown(board)">
+                  <span>Last 30 Sell prices · FIFO · keeps updating after buy</span>
+                  <button type="button" (click)="toggleKeep(board)">{{ keepShown(board) ? 'Hide' : 'Show' }}</button>
                 </div>
-                <div class="sell-fifo-ends"><span>Oldest</span><span>Newest</span></div>
-                @if (buySellsOf(board).length) {
-                  <p class="sell-fifo-buy">Bought on Sell {{ buySellOf(board) | number:'1.2-2' }}. 15 before buy: {{ buySellsOf(board).join(' · ') }}</p>
+                @if (keepShown(board)) {
+                  <div class="sell-fifo-row" [class.is-falling]="sellKeepFalling(board)" [class.is-rising]="sellKeepRising(board)">
+                    @for (price of sellKeepSlots(board); track $index) {
+                      <span [class.is-empty]="price == null" [class.is-buy]="price != null && price === buySellOf(board)" [class.is-latest]="$index === 29 && price != null" [attr.title]="$index === 29 ? 'Newest' : price === buySellOf(board) ? 'Bought on this Sell' : null">{{ price == null ? '—' : (price | number:'1.2-2') }}</span>
+                    }
+                  </div>
+                  <div class="sell-fifo-ends"><span>Oldest</span><span>Newest</span></div>
+                  @if (buySellsLongOf(board).length) {
+                    <p class="sell-fifo-buy">Bought on Sell {{ buySellOf(board) | number:'1.2-2' }}. 30 before buy: {{ buySellsLongOf(board).join(' · ') }}</p>
+                  } @else if (buySellsOf(board).length) {
+                    <p class="sell-fifo-buy">Bought on Sell {{ buySellOf(board) | number:'1.2-2' }}.</p>
+                  }
                 }
               </div>
               @if (liveTrading()) {
@@ -226,6 +233,11 @@
               @if (boardRounds(board).length === 0 && !brokerLot()) {
                 <p class="empty">No lot yet.</p>
               } @else if (boardRounds(board).length > 0) {
+                <div class="strike-panel-head">
+                  <span>Trades</span>
+                  <button type="button" (click)="toggleList(board)">{{ listShown(board) ? 'Hide' : 'Show' }}</button>
+                </div>
+                @if (listShown(board)) {
                 <div class="table-wrap angel-rounds">
                   <table>
                     <thead>
@@ -264,6 +276,7 @@
                     </tbody>
                   </table>
                 </div>
+                }
               }
               </section>
             </div>

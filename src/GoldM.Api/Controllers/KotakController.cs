@@ -200,6 +200,41 @@ public class KotakController(
         }
     }
 
+    [HttpGet("candles")]
+    public async Task<ActionResult<IReadOnlyList<KotakCandleResponse>>> Candles([FromQuery] string token, CancellationToken cancellationToken)
+    {
+        var session = CurrentSession();
+        if (session is null)
+        {
+            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+        }
+
+        token = (token ?? "").Trim();
+        if (token.Length is < 1 or > 40 || token.Any(ch => !char.IsLetterOrDigit(ch)))
+        {
+            return BadRequest(new { message = "Choose a Kotak Neo contract." });
+        }
+
+        try
+        {
+            var india = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+            var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, india).Date;
+            var body = await KotakClient.HistoricalAsync(
+                httpFactory.CreateClient("kotak"),
+                session,
+                "mcx_fo|" + token,
+                "5min",
+                today.AddDays(-5).ToString("yyyy-MM-dd"),
+                today.ToString("yyyy-MM-dd"),
+                cancellationToken);
+            return Ok(ReadCandles(body));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            return BadRequest(new { message = ex is InvalidOperationException ? ex.Message : "Kotak Neo candles could not be loaded." });
+        }
+    }
+
     [HttpPost("order")]
     public async Task<ActionResult<JsonElement>> Place([FromBody] KotakOrderRequest request, CancellationToken cancellationToken)
     {
@@ -276,6 +311,144 @@ public class KotakController(
         {
             return BadRequest(new { message = ex is InvalidOperationException ? ex.Message : "Kotak Neo could not be reached." });
         }
+    }
+
+    private static List<KotakCandleResponse> ReadCandles(JsonElement body)
+    {
+        var rows = CandleRows(body);
+        var bars = new List<KotakCandleResponse>();
+        foreach (var row in rows)
+        {
+            var bar = ReadCandle(row);
+            if (bar is not null)
+            {
+                bars.Add(bar);
+            }
+        }
+
+        return bars
+            .GroupBy(bar => bar.Time)
+            .Select(group => group.Last())
+            .OrderBy(bar => bar.Time)
+            .ToList();
+    }
+
+    private static IEnumerable<JsonElement> CandleRows(JsonElement body)
+    {
+        if (body.ValueKind == JsonValueKind.Array)
+        {
+            return body.EnumerateArray();
+        }
+
+        if (body.ValueKind != JsonValueKind.Object)
+        {
+            return [];
+        }
+
+        if (body.TryGetProperty("data", out var data))
+        {
+            if (data.ValueKind == JsonValueKind.Array)
+            {
+                return data.EnumerateArray();
+            }
+
+            if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("candles", out var nested) && nested.ValueKind == JsonValueKind.Array)
+            {
+                return nested.EnumerateArray();
+            }
+        }
+
+        if (body.TryGetProperty("candles", out var candles) && candles.ValueKind == JsonValueKind.Array)
+        {
+            return candles.EnumerateArray();
+        }
+
+        return [];
+    }
+
+    private static KotakCandleResponse? ReadCandle(JsonElement row)
+    {
+        if (row.ValueKind == JsonValueKind.Array && row.GetArrayLength() >= 5)
+        {
+            return CandleOf(row[0], row[1], row[2], row[3], row[4]);
+        }
+
+        if (row.ValueKind == JsonValueKind.Object)
+        {
+            return CandleOf(
+                Prop(row, "time", "timestamp", "datetime"),
+                Prop(row, "open"),
+                Prop(row, "high"),
+                Prop(row, "low"),
+                Prop(row, "close"));
+        }
+
+        return null;
+    }
+
+    private static JsonElement Prop(JsonElement row, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (row.TryGetProperty(name, out var value))
+            {
+                return value;
+            }
+        }
+
+        return default;
+    }
+
+    private static KotakCandleResponse? CandleOf(JsonElement timeValue, JsonElement openValue, JsonElement highValue, JsonElement lowValue, JsonElement closeValue)
+    {
+        if (!TryTime(timeValue, out var time))
+        {
+            return null;
+        }
+
+        var open = Number(openValue);
+        var high = Number(highValue);
+        var low = Number(lowValue);
+        var close = Number(closeValue);
+        if (open is null || high is null || low is null || close is null)
+        {
+            return null;
+        }
+
+        return new KotakCandleResponse(time, open.Value, high.Value, low.Value, close.Value);
+    }
+
+    private static bool TryTime(JsonElement value, out long time)
+    {
+        time = 0;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var unix))
+        {
+            time = unix > 10_000_000_000 ? unix / 1000 : unix;
+            return time > 0;
+        }
+
+        if (value.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(value.GetString(), out var stamp))
+        {
+            time = stamp.ToUnixTimeSeconds();
+            return true;
+        }
+
+        return false;
+    }
+
+    private static decimal? Number(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var number))
+        {
+            return number;
+        }
+
+        if (value.ValueKind == JsonValueKind.String && decimal.TryParse(value.GetString(), out var parsed))
+        {
+            return parsed;
+        }
+
+        return null;
     }
 
     private KotakSession? CurrentSession() =>

@@ -328,6 +328,8 @@ public record TradeReportResponse(DateTime From, DateTime To, GoldmReport Goldm,
 
 public record GoldMiniContract(string Token, string Symbol, string Expiry, decimal Strike, int LotSize, string Right);
 
+public record KotakCandleResponse(long Time, decimal Open, decimal High, decimal Low, decimal Close);
+
 public record GoldMiniChainResponse(GoldMiniContract? Future, List<GoldMiniContract> Options);
 
 public record CommodityResponse(string Code, string Name);

@@ -66,6 +66,7 @@ export class KotakService {
   private watchTokens: GoldMiniContract[] = [];
   private quoteTimer: number | null = null;
   private readonly ticks = new Map<string, { time: number; price: number }[]>();
+  private readonly history = new Map<string, PriceBar[]>();
 
   constructor() {
     this.loadFor(this.sessionStore.user()?.userId ?? null);
@@ -128,6 +129,34 @@ export class KotakService {
   }
 
   candles(token: string): PriceBar[] {
+    const bars = new Map<number, PriceBar>();
+    for (const bar of this.history.get(token) ?? []) bars.set(bar.time, { ...bar });
+    for (const bar of this.tickBars(token)) {
+      const current = bars.get(bar.time);
+      if (!current) bars.set(bar.time, { ...bar });
+      else {
+        current.high = Math.max(current.high, bar.high);
+        current.low = Math.min(current.low, bar.low);
+        current.close = bar.close;
+      }
+    }
+    return [...bars.values()].sort((left, right) => left.time - right.time);
+  }
+
+  rememberCandles(token: string, bars: PriceBar[]): void {
+    this.history.set(token, bars.filter((bar) => bar.time > 0 && bar.close > 0));
+  }
+
+  async loadCandles(token: string): Promise<PriceBar[]> {
+    const rows = await firstValueFrom(this.http.get<PriceBar[]>(`${API_BASE}/api/kotak/candles`, { params: { token } })).catch((error) => {
+      throw new Error(errorMessage(error, 'Kotak Neo candles could not be loaded.'));
+    });
+    const bars = (Array.isArray(rows) ? rows : []).filter((bar) => bar && bar.time > 0 && bar.close > 0);
+    if (bars.length) this.rememberCandles(token, bars);
+    return this.candles(token);
+  }
+
+  private tickBars(token: string): PriceBar[] {
     const rows = this.ticks.get(token) ?? [];
     const buckets = new Map<number, PriceBar>();
     for (const tick of rows) {

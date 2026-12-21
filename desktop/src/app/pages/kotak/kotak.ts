@@ -1,10 +1,12 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
 import { AngelPosition, PriceBar } from '../../core/angel.service';
+import { AngelService } from '../../core/angel.service';
 import { AuthService } from '../../core/auth.service';
 import { DeskLock } from '../../core/desk-lock';
 import { KotakService } from '../../core/kotak.service';
-import { decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, SELL_WINDOW, TradeWindow } from '../../core/lot-plan';
+import { MarketService } from '../../core/market.service';
+import { decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, SELL_KEEP, SELL_WINDOW, sellTail, TradeWindow } from '../../core/lot-plan';
 import { Commodity, GoldMiniContract } from '../../core/models';
 import { liveKotak } from '../../core/platforms';
 import { ReportService } from '../../core/report.service';
@@ -71,6 +73,8 @@ interface StrikeBoard {
   view: AlgoView;
   filter: StrikeFilter;
   filtersOpen: boolean;
+  keepOpen: boolean;
+  listOpen: boolean;
   seenBuy: number | null;
   seenSell: number | null;
   seenProfit: number;
@@ -87,6 +91,8 @@ export class KotakPage implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly desk = inject(DeskLock);
   readonly kotak = inject(KotakService);
+  private readonly angel = inject(AngelService);
+  private readonly market = inject(MarketService);
   readonly trade = inject(TradeSettings);
   private readonly report = inject(ReportService);
   @ViewChild('commodityPick') private commodityPick?: ElementRef<HTMLSelectElement>;
@@ -330,7 +336,7 @@ export class KotakPage implements OnInit, OnDestroy {
     const board = emptyBoard(key, desk.commodity, desk.commodityName, desk.expiry, desk.lots, row);
     this.boards.update((list) => [...list, board]);
     this.syncWatch();
-    this.loadBoardChart(board);
+    void this.loadBoardChart(board);
     const contract = side === 'CE' ? row.call : row.put;
     if (contract) void this.loadBrokerLot(contract.token, contract.symbol);
   }
@@ -355,18 +361,48 @@ export class KotakPage implements OnInit, OnDestroy {
     this.patch(board.key, { filtersOpen: board.filtersOpen === false });
   }
 
+  keepShown(board: StrikeBoard): boolean {
+    return board.keepOpen === true;
+  }
+
+  toggleKeep(board: StrikeBoard): void {
+    this.patch(board.key, { keepOpen: board.keepOpen !== true });
+  }
+
+  listShown(board: StrikeBoard): boolean {
+    return board.listOpen !== false;
+  }
+
+  toggleList(board: StrikeBoard): void {
+    this.patch(board.key, { listOpen: board.listOpen === false });
+  }
+
   sellSlots(board: StrikeBoard): Array<number | null> {
-    const prices = fifoSellPrices(board.plan.sellHistory ?? []);
+    const prices = sellTail(board.plan.sellHistory ?? [], SELL_WINDOW);
     const empty = Math.max(0, SELL_WINDOW - prices.length);
     return [...Array.from({ length: empty }, () => null), ...prices];
   }
 
+  sellKeepSlots(board: StrikeBoard): Array<number | null> {
+    const prices = fifoSellPrices(board.plan.sellHistory ?? []);
+    const empty = Math.max(0, SELL_KEEP - prices.length);
+    return [...Array.from({ length: empty }, () => null), ...prices];
+  }
+
   sellFalling(board: StrikeBoard): boolean {
-    return marketFalling(fifoSellPrices(board.plan.sellHistory ?? []));
+    return marketFalling(sellTail(board.plan.sellHistory ?? [], SELL_WINDOW));
   }
 
   sellRising(board: StrikeBoard): boolean {
-    return marketUp(fifoSellPrices(board.plan.sellHistory ?? []));
+    return marketUp(sellTail(board.plan.sellHistory ?? [], SELL_WINDOW));
+  }
+
+  sellKeepFalling(board: StrikeBoard): boolean {
+    return marketFalling(fifoSellPrices(board.plan.sellHistory ?? []), SELL_KEEP);
+  }
+
+  sellKeepRising(board: StrikeBoard): boolean {
+    return marketUp(fifoSellPrices(board.plan.sellHistory ?? []), SELL_KEEP);
   }
 
   buySellOf(board: StrikeBoard): number | null {
@@ -377,6 +413,11 @@ export class KotakPage implements OnInit, OnDestroy {
   buySellsOf(board: StrikeBoard): number[] {
     const round = [...board.rounds].reverse().find((row) => (row.buySells?.length ?? 0) > 0);
     return round?.buySells ?? [];
+  }
+
+  buySellsLongOf(board: StrikeBoard): number[] {
+    const round = [...board.rounds].reverse().find((row) => (row.buySellsLong?.length ?? 0) > 0);
+    return round?.buySellsLong ?? [];
   }
 
   liveTrading(): boolean {
@@ -539,21 +580,52 @@ export class KotakPage implements OnInit, OnDestroy {
     this.desks.update((list) => list.map((desk) => desk.commodity === code ? { ...desk, ...change } : desk));
   }
 
-  private loadBoardChart(board: StrikeBoard): void {
+  private async loadBoardChart(board: StrikeBoard): Promise<void> {
     const contract = this.contractOf(board);
+    this.patch(board.key, { chartError: null, bars: [], chartLoading: false });
     if (!contract) {
-      this.patch(board.key, { chartError: board.side === 'CE' ? 'This strike has no call.' : 'This strike has no put.', bars: [] });
+      this.patch(board.key, { chartError: board.side === 'CE' ? 'This strike has no call.' : 'This strike has no put.' });
       return;
     }
     if (!this.kotak.connected()) {
-      this.patch(board.key, { chartError: 'Connect to Kotak Neo to load the chart.', bars: [] });
+      this.patch(board.key, { chartError: 'Connect to Kotak Neo to load the chart.' });
       return;
     }
-    const bars = this.kotak.candles(contract.token);
-    this.patch(board.key, {
-      bars,
-      chartError: bars.length === 0 ? 'Waiting for Kotak Neo prices to draw the chart.' : null
-    });
+    this.patch(board.key, { chartLoading: true });
+    try {
+      let bars = await this.kotak.loadCandles(contract.token);
+      if (bars.length < 2) {
+        const earlier = await this.earlierCandles(board, contract);
+        if (earlier.length) {
+          this.kotak.rememberCandles(contract.token, earlier);
+          bars = this.kotak.candles(contract.token);
+        }
+      }
+      this.patch(board.key, {
+        bars,
+        chartLoading: false,
+        chartError: bars.length === 0 ? 'No candles for this strike in the last 5 days.' : null
+      });
+    } catch (error) {
+      const bars = this.kotak.candles(contract.token);
+      this.patch(board.key, {
+        bars,
+        chartLoading: false,
+        chartError: bars.length ? null : (error instanceof Error ? error.message : 'The chart could not be loaded.')
+      });
+    }
+  }
+
+  private async earlierCandles(board: StrikeBoard, contract: GoldMiniContract): Promise<PriceBar[]> {
+    if (!this.angel.connected()) return [];
+    try {
+      const chain = await this.market.chain(board.commodity);
+      const match = chain.options.find((row) => row.right === board.side && row.strike === board.strike && sameExpiry(row.expiry, contract.expiry));
+      if (!match) return [];
+      return await this.angel.candles(match.token);
+    } catch {
+      return [];
+    }
   }
 
   private holdWindow(): void {
@@ -686,6 +758,10 @@ export class KotakPage implements OnInit, OnDestroy {
   }
 }
 
+function sameExpiry(left: string, right: string): boolean {
+  return left.replace(/[^a-z0-9]/gi, '').toUpperCase() === right.replace(/[^a-z0-9]/gi, '').toUpperCase();
+}
+
 function boardKey(commodity: string, expiry: string, strike: number, side: string): string {
   return `${commodity}-${expiry}-${strike}-${side}`;
 }
@@ -702,7 +778,9 @@ function saveBoardState(board: StrikeBoard): void {
     rounds: board.rounds.slice(-30),
     view: board.view,
     filter: board.filter,
-    filtersOpen: board.filtersOpen
+    filtersOpen: board.filtersOpen,
+    keepOpen: board.keepOpen,
+    listOpen: board.listOpen
   }));
 }
 
@@ -745,6 +823,8 @@ function emptyBoard(key: string, commodity: string, commodityName: string, expir
     view: { scenario: 'S1', note: 'Press Start trading to run this strike.', realized: 0 },
     filter: emptyFilter(),
     filtersOpen: false,
+    keepOpen: false,
+    listOpen: true,
     seenBuy: null,
     seenSell: null,
     seenProfit: 2.5,
@@ -782,6 +862,7 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
       sellPrice: sell,
       buySellPrice: decision.buySell ?? sell,
       buySells: decision.buyWindow ?? [],
+      buySellsLong: decision.buyWindowLong ?? [],
       profit: roundMoney(sell - decision.price),
       status: 'Hold',
       scenario: decision.scenario
@@ -840,7 +921,7 @@ function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
   const realized = roundMoney(board.plan.realized + profit);
   return {
     ...board,
-    plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [] },
+    plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [], buys: Math.max(1, board.plan.buys ?? 0) },
     rounds: replaced ? rounds : [...rounds, { at: new Date().toISOString(), closedAt: new Date().toISOString(), buyPrice: entry, sellPrice: price, profit, status: 'Sold', scenario: 'S6' }],
     seenBuy: null,
     seenSell: null,

@@ -7,7 +7,7 @@ import { AuthService } from '../../core/auth.service';
 import { DeskLock } from '../../core/desk-lock';
 import { RunningStrikes } from '../../core/running-strikes';
 import { currentUserId, readUserItem, writeUserItem } from '../../core/user-store';
-import { decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, normalizePlan, SELL_WINDOW, TradeWindow } from '../../core/lot-plan';
+import { decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, normalizePlan, SELL_KEEP, SELL_WINDOW, sellTail, TradeWindow } from '../../core/lot-plan';
 import { MarketService } from '../../core/market.service';
 import { ReportService } from '../../core/report.service';
 import { Commodity, GoldMiniContract } from '../../core/models';
@@ -74,6 +74,8 @@ interface StrikeBoard {
   view: AlgoView;
   filter: StrikeFilter;
   filtersOpen: boolean;
+  keepOpen: boolean;
+  listOpen: boolean;
   seenBuy: number | null;
   seenSell: number | null;
   seenProfit: number;
@@ -409,18 +411,48 @@ export class AngelPage implements OnInit, OnDestroy {
     this.patch(board.key, { filtersOpen: board.filtersOpen === false });
   }
 
+  keepShown(board: StrikeBoard): boolean {
+    return board.keepOpen === true;
+  }
+
+  toggleKeep(board: StrikeBoard): void {
+    this.patch(board.key, { keepOpen: board.keepOpen !== true });
+  }
+
+  listShown(board: StrikeBoard): boolean {
+    return board.listOpen !== false;
+  }
+
+  toggleList(board: StrikeBoard): void {
+    this.patch(board.key, { listOpen: board.listOpen === false });
+  }
+
   sellSlots(board: StrikeBoard): Array<number | null> {
-    const prices = fifoSellPrices(board.plan.sellHistory ?? []);
+    const prices = sellTail(board.plan.sellHistory ?? [], SELL_WINDOW);
     const empty = Math.max(0, SELL_WINDOW - prices.length);
     return [...Array.from({ length: empty }, () => null), ...prices];
   }
 
+  sellKeepSlots(board: StrikeBoard): Array<number | null> {
+    const prices = fifoSellPrices(board.plan.sellHistory ?? []);
+    const empty = Math.max(0, SELL_KEEP - prices.length);
+    return [...Array.from({ length: empty }, () => null), ...prices];
+  }
+
   sellFalling(board: StrikeBoard): boolean {
-    return marketFalling(fifoSellPrices(board.plan.sellHistory ?? []));
+    return marketFalling(sellTail(board.plan.sellHistory ?? [], SELL_WINDOW));
   }
 
   sellRising(board: StrikeBoard): boolean {
-    return marketUp(fifoSellPrices(board.plan.sellHistory ?? []));
+    return marketUp(sellTail(board.plan.sellHistory ?? [], SELL_WINDOW));
+  }
+
+  sellKeepFalling(board: StrikeBoard): boolean {
+    return marketFalling(fifoSellPrices(board.plan.sellHistory ?? []), SELL_KEEP);
+  }
+
+  sellKeepRising(board: StrikeBoard): boolean {
+    return marketUp(fifoSellPrices(board.plan.sellHistory ?? []), SELL_KEEP);
   }
 
   buySellOf(board: StrikeBoard): number | null {
@@ -431,6 +463,11 @@ export class AngelPage implements OnInit, OnDestroy {
   buySellsOf(board: StrikeBoard): number[] {
     const round = [...board.rounds].reverse().find((row) => (row.buySells?.length ?? 0) > 0);
     return round?.buySells ?? [];
+  }
+
+  buySellsLongOf(board: StrikeBoard): number[] {
+    const round = [...board.rounds].reverse().find((row) => (row.buySellsLong?.length ?? 0) > 0);
+    return round?.buySellsLong ?? [];
   }
 
   liveTrading(): boolean {
@@ -710,7 +747,9 @@ export class AngelPage implements OnInit, OnDestroy {
         seenProfit: saved.seenProfit,
         seenLoss: saved.seenLoss,
         filter: saved.filter,
-        filtersOpen: saved.filtersOpen
+        filtersOpen: saved.filtersOpen,
+        keepOpen: saved.keepOpen,
+        listOpen: saved.listOpen
       } : {})
     };
     this.boards.set([board]);
@@ -857,6 +896,8 @@ function saveBoardState(expiry: string, board: StrikeBoard, quote?: { token: str
     seenLoss: board.seenLoss,
     filter: board.filter,
     filtersOpen: board.filtersOpen,
+    keepOpen: board.keepOpen,
+    listOpen: board.listOpen,
     token: quote?.token || previous?.token || '',
     price: quote?.price ?? previous?.price ?? null,
     buy: quote?.buy ?? previous?.buy ?? null,
@@ -864,7 +905,7 @@ function saveBoardState(expiry: string, board: StrikeBoard, quote?: { token: str
   }));
 }
 
-function readBoardState(expiry: string, strike: number, side: string): (Pick<StrikeBoard, 'trading' | 'plan' | 'rounds' | 'view' | 'seenBuy' | 'seenSell' | 'seenProfit' | 'seenLoss' | 'filter' | 'filtersOpen'> & { token: string; price: number | null; buy: number | null; sell: number | null }) | null {
+function readBoardState(expiry: string, strike: number, side: string): (Pick<StrikeBoard, 'trading' | 'plan' | 'rounds' | 'view' | 'seenBuy' | 'seenSell' | 'seenProfit' | 'seenLoss' | 'filter' | 'filtersOpen' | 'keepOpen' | 'listOpen'> & { token: string; price: number | null; buy: number | null; sell: number | null }) | null {
   const raw = readUserItem(currentUserId(), boardStateKey(expiry, strike, side));
   if (!raw) return null;
   try {
@@ -881,6 +922,8 @@ function readBoardState(expiry: string, strike: number, side: string): (Pick<Str
       seenLoss: typeof value.seenLoss === 'number' ? value.seenLoss : 2.5,
       filter: readFilter(value.filter),
       filtersOpen: value.filtersOpen !== false,
+      keepOpen: value.keepOpen === true,
+      listOpen: value.listOpen !== false,
       token: typeof value.token === 'string' ? value.token : '',
       price: typeof value.price === 'number' ? value.price : null,
       buy: typeof value.buy === 'number' ? value.buy : null,
@@ -934,6 +977,8 @@ function emptyBoard(key: string, commodity: string, commodityName: string, expir
     view: { scenario: 'S1', note: 'Press Start trading to run this strike.', realized: 0 },
     filter: emptyFilter(),
     filtersOpen: false,
+    keepOpen: false,
+    listOpen: true,
     seenBuy: null,
     seenSell: null,
     seenProfit: 2.5,
@@ -981,6 +1026,7 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
       sellPrice: sell,
       buySellPrice: decision.buySell ?? sell,
       buySells: decision.buyWindow ?? [],
+      buySellsLong: decision.buyWindowLong ?? [],
       profit: roundMoney(sell - decision.price),
       status: 'Hold',
       scenario: decision.scenario
@@ -1048,7 +1094,7 @@ function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
   const realized = roundMoney(board.plan.realized + profit);
   return {
     ...board,
-    plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [] },
+    plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [], buys: Math.max(1, board.plan.buys ?? 0) },
     rounds: replaced ? rounds : [...rounds, { at: new Date().toISOString(), closedAt: new Date().toISOString(), buyPrice: entry, sellPrice: price, profit, status: 'Sold', scenario: 'S6' }],
     seenBuy: null,
     seenSell: null,

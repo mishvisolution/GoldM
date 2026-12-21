@@ -98,6 +98,30 @@ public static class KotakClient
         return await ReadAsync(http, request, cancellationToken);
     }
 
+    public static async Task<JsonElement> HistoricalAsync(
+        HttpClient http,
+        KotakSession session,
+        string neosymbol,
+        string interval,
+        string fromDate,
+        string toDate,
+        CancellationToken cancellationToken)
+    {
+        var query = string.Join("&", new[]
+        {
+            "neosymbol=" + Uri.EscapeDataString(neosymbol),
+            "interval=" + Uri.EscapeDataString(interval),
+            "fromdate=" + Uri.EscapeDataString(fromDate),
+            "todate=" + Uri.EscapeDataString(toDate)
+        });
+        var url = $"{session.BaseUrl}/market-data/1.0/historical/details?{query}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("Authorization", session.AccessToken);
+        request.Headers.TryAddWithoutValidation("neo-fin-key", FinKey);
+        request.Headers.TryAddWithoutValidation("Content-Type", "application/json");
+        return await ReadAsync(http, request, cancellationToken);
+    }
+
     public static string? MessageOf(JsonElement body)
     {
         foreach (var name in new[] { "emsg", "message", "errMsg", "error" })
