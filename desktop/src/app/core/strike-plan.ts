@@ -5,6 +5,8 @@ export interface AlgoRound {
   closedAt?: string;
   buyPrice: number;
   sellPrice: number;
+  buySellPrice?: number;
+  buySells?: number[];
   profit: number;
   status: 'Hold' | 'Sold';
   scenario: string;

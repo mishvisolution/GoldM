@@ -911,6 +911,29 @@ app-angel.is-popup .strike-trade { max-height: 100%; overflow: auto; }
   height: 26px; border: 1px solid #dde3ee; border-radius: 999px; padding: 0 10px;
   background: #fff; color: #1f4e79; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer;
 }
+.sell-fifo { margin: 0.45rem 0 0.2rem; }
+.sell-fifo .strike-panel-head { margin-bottom: 0.4rem; }
+.sell-fifo-row {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.28rem;
+}
+.sell-fifo-row span {
+  display: flex; align-items: center; justify-content: center; min-height: 26px;
+  border: 1px solid #dde3ee; border-radius: 0.45rem; background: #fff;
+  color: #0f172a; font-size: 0.72rem; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.sell-fifo-row span.is-empty { color: #94a3b8; background: #f8fafc; }
+.sell-fifo-row.is-falling span:not(.is-empty) { border-color: #fecdd3; color: #be123c; }
+.sell-fifo-row.is-rising span:not(.is-empty) { border-color: #bbf7d0; color: #166534; }
+.sell-fifo-row span.is-buy { background: #1f4e79; color: #fff; border-color: #1f4e79; }
+.sell-fifo-row span.is-latest { border-color: #1f4e79; box-shadow: inset 0 0 0 1px #1f4e79; }
+.sell-fifo-buy { margin: 0.35rem 0 0; color: #1f4e79; font-size: 0.68rem; font-weight: 700; line-height: 1.35; }
+.round-buy { display: flex; flex-direction: column; gap: 0.08rem; line-height: 1.15; }
+.round-buy strong { font-weight: 800; font-variant-numeric: tabular-nums; }
+.round-buy small { color: #be123c; font-size: 0.64rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sell-fifo-ends {
+  display: flex; justify-content: space-between; margin-top: 0.28rem;
+  color: #94a3b8; font-size: 0.64rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+}
 .strike-filters { display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0; }
 .strike-filter-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .strike-trade .settings-fields { margin-bottom: 0; gap: 0.55rem; }

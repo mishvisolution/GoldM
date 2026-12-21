@@ -203,6 +203,18 @@
                 <strong [class.up]="board.view.realized > 0" [class.down]="board.view.realized < 0">{{ board.view.realized | number:'1.2-2' }}</strong>
               </div>
               <p>{{ board.trading ? board.view.note : 'Trading is stopped for this strike.' }}</p>
+              <div class="sell-fifo">
+                <div class="strike-panel-head"><span>Last 15 Sell prices · FIFO · keeps updating after buy</span></div>
+                <div class="sell-fifo-row" [class.is-falling]="sellFalling(board)" [class.is-rising]="sellRising(board)">
+                  @for (price of sellSlots(board); track $index) {
+                    <span [class.is-empty]="price == null" [class.is-buy]="price != null && price === buySellOf(board)" [class.is-latest]="$index === 14 && price != null" [attr.title]="$index === 14 ? 'Newest' : price === buySellOf(board) ? 'Bought on this Sell' : null">{{ price == null ? '—' : (price | number:'1.2-2') }}</span>
+                  }
+                </div>
+                <div class="sell-fifo-ends"><span>Oldest</span><span>Newest</span></div>
+                @if (buySellsOf(board).length) {
+                  <p class="sell-fifo-buy">Bought on Sell {{ buySellOf(board) | number:'1.2-2' }}. 15 before buy: {{ buySellsOf(board).join(' · ') }}</p>
+                }
+              </div>
               @if (liveTrading()) {
                 <p class="paper-note is-live">Live. Start trading sends buy and sell market orders to Angel One.</p>
               } @else {
@@ -231,7 +243,14 @@
                         <tr [class.is-hold]="round.status === 'Hold'">
                           <td>{{ round.at | date:'HH:mm:ss' }}</td>
                           <td class="open-for">{{ openFor(round) }}</td>
-                          <td>{{ round.buyPrice | number:'1.2-2' }}</td>
+                          <td>
+                            <div class="round-buy">
+                              <strong>{{ round.buyPrice | number:'1.2-2' }}</strong>
+                              @if (round.buySellPrice) {
+                                <small>Sell {{ round.buySellPrice | number:'1.2-2' }}</small>
+                              }
+                            </div>
+                          </td>
                           <td>{{ round.sellPrice | number:'1.2-2' }}</td>
                           <td>
                             <span class="hold-pill" [class.is-sold]="round.status === 'Sold'">{{ round.status }}</span>
