@@ -35,6 +35,8 @@ export interface LotPlan {
   scenario: string;
   sellHistory: number[];
   buys: number;
+  losses: number;
+  wide: boolean;
 }
 
 export interface LotDecision {
@@ -59,21 +61,23 @@ export interface LotScenario {
 
 export const SELL_WINDOW = 15;
 export const SELL_KEEP = 30;
+export const SELL_LONG = 50;
+export const SELL_STORE = 50;
 
 export const LOT_SCENARIOS: LotScenario[] = [
   { code: 'S1', title: 'First sell price', detail: 'The first Sell price is saved. No buy, because there is no earlier Sell price.' },
   { code: 'S2', title: 'Sell not rising', detail: 'Sell price is unchanged or lower than the last Sell price. The market is not starting up, so no buy.' },
-  { code: 'S3', title: 'Buy on rising sell', detail: 'Buy when the Sell price is higher than the last Sell price. The first buy checks the 15 Sell prices saved before it. Each later buy checks the 30 Sell prices saved before it. Those prices must be getting up and still at their high.' },
+  { code: 'S3', title: 'Buy on rising sell', detail: 'Buy when the Sell price is higher than the last Sell price. The first buy checks the 15 Sell prices saved before it. Each later buy checks the 30 Sell prices saved before it. After 2 losing trades in a row, the next buy checks 50 Sell prices. A profitable trade puts the later buy back to 30. Those prices must be getting up and still at their high.' },
   { code: 'S4', title: 'Hold inside the gap', detail: 'A lot is open. Hold while the profit is under the profit gap and the loss is under the loss gap.' },
   { code: 'S5', title: 'Sell at the loss gap', detail: 'A lot is open and the loss from the Buy price reaches the loss gap. Sell the lot.' },
   { code: 'S6', title: 'Book a profit', detail: 'A lot is open and the profit from the Buy price reaches the profit gap. Sell the lot and book the profit.' },
   { code: 'S7', title: 'No lot size', detail: 'Sell price is rising, but lot size is empty. No buy.' },
-  { code: 'S8', title: 'Sell window not rising', detail: 'The first buy waits for 15 Sell prices. Each later buy waits for 30 Sell prices. No buy if those prices are falling, flat, or holding below their high.' },
+  { code: 'S8', title: 'Sell window not rising', detail: 'The first buy waits for 15 Sell prices. Each later buy waits for 30 Sell prices, or 50 Sell prices after 2 losing trades in a row. No buy if those prices are falling, flat, or holding below their high.' },
   { code: 'S0', title: 'No usable quote', detail: 'Buy or Sell is missing, or Buy is not above Sell.' }
 ];
 
 export function emptyPlan(): LotPlan {
-  return { open: null, lastSell: null, realized: 0, scenario: 'S1', sellHistory: [], buys: 0 };
+  return { open: null, lastSell: null, realized: 0, scenario: 'S1', sellHistory: [], buys: 0, losses: 0, wide: false };
 }
 
 export function normalizePlan(plan: LotPlan): LotPlan {
@@ -83,7 +87,9 @@ export function normalizePlan(plan: LotPlan): LotPlan {
     realized: plan.realized ?? 0,
     scenario: plan.scenario || 'S1',
     sellHistory: sellWindow(plan),
-    buys: buyCount(plan)
+    buys: buyCount(plan),
+    losses: lossCount(plan),
+    wide: plan.wide === true || lossCount(plan) >= 2
   };
 }
 
@@ -182,8 +188,7 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
   if (previous == null) {
     return result(current, 'hold', sell, 0, null, 'S1', `First Sell price ${round(sell)} saved. Waiting for 15 Sell prices.`, sell, current.realized, null, history);
   }
-  const firstBuy = current.buys < 1;
-  const need = firstBuy ? SELL_WINDOW : SELL_KEEP;
+  const need = sellNeed(current);
   if (prior.length < need) {
     return result(
       current,
@@ -200,7 +205,7 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
     );
   }
   const short = prior.slice(-SELL_WINDOW);
-  const window = firstBuy ? short : prior;
+  const window = prior.slice(-need);
   if (sell > previous && !marketUp(window, need)) {
     return result(
       current,
@@ -237,7 +242,7 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
       history,
       sell,
       short,
-      prior
+      window
     );
   }
   return result(
@@ -260,6 +265,31 @@ function buyCount(plan: LotPlan): number {
   return plan.open || plan.realized ? 1 : 0;
 }
 
+function lossCount(plan: LotPlan): number {
+  if (typeof plan.losses === 'number' && Number.isFinite(plan.losses) && plan.losses > 0) return Math.floor(plan.losses);
+  return 0;
+}
+
+export function sellNeed(plan: LotPlan): number {
+  if ((plan.buys ?? 0) < 1) return SELL_WINDOW;
+  return plan.wide || (plan.losses ?? 0) >= 2 ? SELL_LONG : SELL_KEEP;
+}
+
+export function sellKeepSize(plan: LotPlan): number {
+  return plan.wide || (plan.losses ?? 0) >= 2 ? SELL_LONG : SELL_KEEP;
+}
+
+export function afterTrade(plan: LotPlan, profit: number): { losses: number; wide: boolean } {
+  const losses = lossCount(plan);
+  const wide = plan.wide === true || losses >= 2;
+  if (profit > 0) return { losses: 0, wide: false };
+  if (profit < 0) {
+    const next = losses + 1;
+    return { losses: next, wide: wide || next >= 2 };
+  }
+  return { losses: 0, wide };
+}
+
 function sellWindow(plan: LotPlan): number[] {
   const prices = Array.isArray(plan.sellHistory)
     ? plan.sellHistory.filter((price) => typeof price === 'number' && Number.isFinite(price) && price > 0)
@@ -270,8 +300,8 @@ function sellWindow(plan: LotPlan): number[] {
 export function fifoSellPrices(history: number[], sell?: number): number[] {
   const next = history.filter((price) => typeof price === 'number' && Number.isFinite(price) && price > 0);
   if (typeof sell === 'number' && Number.isFinite(sell) && sell > 0 && next.at(-1) !== sell) next.push(sell);
-  while (next.length > SELL_KEEP) next.shift();
-  return next.slice(-SELL_KEEP);
+  while (next.length > SELL_STORE) next.shift();
+  return next.slice(-SELL_STORE);
 }
 
 export function sellTail(history: number[], window = SELL_WINDOW): number[] {
@@ -326,7 +356,15 @@ function result(
     badge: scenario,
     note: `${scenario}. ${note}`,
     scenario,
-    plan: { open, lastSell, realized, scenario, sellHistory, buys: action === 'buy' ? plan.buys + 1 : plan.buys },
+    plan: {
+      open,
+      lastSell,
+      realized,
+      scenario,
+      sellHistory,
+      buys: action === 'buy' ? plan.buys + 1 : plan.buys,
+      ...(action === 'sell' ? afterTrade(plan, profit ?? 0) : { losses: plan.losses, wide: plan.wide })
+    },
     buySell,
     buyWindow,
     buyWindowLong

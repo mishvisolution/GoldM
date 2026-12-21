@@ -6,7 +6,7 @@ import { AuthService } from '../../core/auth.service';
 import { DeskLock } from '../../core/desk-lock';
 import { KotakService } from '../../core/kotak.service';
 import { MarketService } from '../../core/market.service';
-import { decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, SELL_KEEP, SELL_WINDOW, sellTail, TradeWindow } from '../../core/lot-plan';
+import { afterTrade, decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, SELL_WINDOW, sellKeepSize, sellTail, TradeWindow } from '../../core/lot-plan';
 import { Commodity, GoldMiniContract } from '../../core/models';
 import { liveKotak } from '../../core/platforms';
 import { ReportService } from '../../core/report.service';
@@ -383,9 +383,14 @@ export class KotakPage implements OnInit, OnDestroy {
     return [...Array.from({ length: empty }, () => null), ...prices];
   }
 
+  sellKeepSize(board: StrikeBoard): number {
+    return sellKeepSize(board.plan);
+  }
+
   sellKeepSlots(board: StrikeBoard): Array<number | null> {
-    const prices = fifoSellPrices(board.plan.sellHistory ?? []);
-    const empty = Math.max(0, SELL_KEEP - prices.length);
+    const size = sellKeepSize(board.plan);
+    const prices = fifoSellPrices(board.plan.sellHistory ?? []).slice(-size);
+    const empty = Math.max(0, size - prices.length);
     return [...Array.from({ length: empty }, () => null), ...prices];
   }
 
@@ -398,11 +403,11 @@ export class KotakPage implements OnInit, OnDestroy {
   }
 
   sellKeepFalling(board: StrikeBoard): boolean {
-    return marketFalling(fifoSellPrices(board.plan.sellHistory ?? []), SELL_KEEP);
+    return marketFalling(fifoSellPrices(board.plan.sellHistory ?? []), sellKeepSize(board.plan));
   }
 
   sellKeepRising(board: StrikeBoard): boolean {
-    return marketUp(fifoSellPrices(board.plan.sellHistory ?? []), SELL_KEEP);
+    return marketUp(fifoSellPrices(board.plan.sellHistory ?? []), sellKeepSize(board.plan));
   }
 
   buySellOf(board: StrikeBoard): number | null {
@@ -852,7 +857,10 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
   const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent, exitNow);
   const entry = board.plan.open?.price ?? null;
   const soldAt = decision.action === 'sell' && filled != null && filled > 0 ? filled : decision.price;
-  if (decision.action === 'sell' && filled != null && filled > 0) decision.plan.lastSell = filled;
+  if (decision.action === 'sell' && filled != null && filled > 0) {
+    decision.plan.lastSell = filled;
+    if (entry != null) Object.assign(decision.plan, afterTrade(board.plan, filled - entry));
+  }
   let rounds = board.rounds;
   const at = new Date().toISOString();
   if (decision.action === 'buy') {
@@ -921,7 +929,7 @@ function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
   const realized = roundMoney(board.plan.realized + profit);
   return {
     ...board,
-    plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [], buys: Math.max(1, board.plan.buys ?? 0) },
+    plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [], buys: Math.max(1, board.plan.buys ?? 0), ...afterTrade(board.plan, profit) },
     rounds: replaced ? rounds : [...rounds, { at: new Date().toISOString(), closedAt: new Date().toISOString(), buyPrice: entry, sellPrice: price, profit, status: 'Sold', scenario: 'S6' }],
     seenBuy: null,
     seenSell: null,
