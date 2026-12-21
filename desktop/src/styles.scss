@@ -312,6 +312,7 @@ app-positions.is-dock { display: block; flex: 0 0 auto; min-height: 0; }
 .user-form .kicker { color: #b0893e; letter-spacing: 0.08em; }
 .user-form-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 0.95rem; }
 .user-table td { font-weight: 650; color: #1e293b; }
+.user-table td .hold-pill { white-space: normal; line-height: 1.35; }
 .user-table tr.is-editing { background: #fffbeb; }
 .user-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
 .user-actions button, .user-cancel, .user-pager button {
@@ -661,8 +662,193 @@ app-positions.is-dock { display: block; flex: 0 0 auto; min-height: 0; }
 .angel-side-head .lot-apply, .angel-side-head .ghost-btn { height: 32px; padding: 0 0.8rem; }
 .angel-side .angel-connect { display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem; align-items: end; }
 .angel-side .angel-connect input { width: 100%; }
-.commodity-filter { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.55rem; color: #475569; font-size: 0.75rem; font-weight: 700; }
+.commodity-initiate { display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.7rem; }
+.commodity-initiate .lot-apply { width: 100%; }
+.commodity-initiate .lot-apply:disabled { opacity: 0.55; cursor: default; }
+.commodity-filter { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0; color: #475569; font-size: 0.75rem; font-weight: 700; }
 .commodity-filter select { width: 100%; height: 38px; border: 1px solid #dde3ee; border-radius: 0.5rem; padding: 0 0.55rem; background: #fff; font-weight: 600; }
+.kotak-launch {
+  padding: 0.95rem 0.95rem 0.85rem;
+  background:
+    linear-gradient(180deg, #ffffff 0%, #f7fafc 100%);
+  border: 1px solid #e4ebf3;
+  box-shadow: 0 8px 20px rgba(31, 78, 121, 0.06);
+}
+.kotak-launch .commodity-initiate { gap: 0.7rem; margin-bottom: 0.8rem; }
+.kotak-launch .commodity-initiate .lot-apply {
+  height: 42px;
+  border-radius: 12px;
+  letter-spacing: 0.04em;
+  background: linear-gradient(180deg, #2a6496 0%, #1f4e79 100%);
+  box-shadow: 0 6px 14px rgba(31, 78, 121, 0.22);
+}
+.kotak-launch .commodity-initiate .lot-apply:hover:not(:disabled) { background: linear-gradient(180deg, #245984 0%, #163a5c 100%); }
+.kotak-launch .commodity-initiate .lot-apply:disabled {
+  opacity: 1;
+  background: #e8eef5;
+  color: #64748b;
+  box-shadow: none;
+}
+.kotak-launch .commodity-filter {
+  gap: 0.35rem;
+  color: #64748b;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.kotak-launch .commodity-filter select {
+  height: 42px;
+  border-color: #d7e1ec;
+  border-radius: 12px;
+  padding: 0 0.75rem;
+  color: #0f172a;
+  font-size: 0.92rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.kotak-launch .commodity-filter select:focus {
+  outline: none;
+  border-color: #1f4e79;
+  box-shadow: 0 0 0 3px rgba(31, 78, 121, 0.12);
+}
+.kotak-available {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 12px;
+  background: #eef4f9;
+}
+.kotak-available span {
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.kotak-available strong {
+  color: #1f4e79;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+app-kotak, app-angel:not(.is-popup) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.kotak-page { flex: 1; min-height: 0; height: auto; overflow: hidden; }
+.kotak-side { overflow: hidden; }
+.kotak-side .angel-client { flex: 0 0 auto; min-width: 0; }
+.kotak-side .angel-connect {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.55rem;
+  margin-bottom: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.35rem;
+}
+.kotak-side .angel-connect label {
+  flex: 0 0 148px;
+  min-width: 148px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.kotak-side .angel-connect input {
+  width: 100%;
+  height: 38px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.84rem;
+}
+.kotak-launch .commodity-initiate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px;
+  align-items: end;
+  gap: 0.45rem;
+  margin-bottom: 0;
+  overflow: visible;
+  padding-bottom: 0;
+}
+.kotak-launch .commodity-initiate .lot-apply.commodity-add {
+  width: 42px;
+  min-width: 42px;
+  height: 42px;
+  padding: 0;
+  font-size: 1.45rem;
+  line-height: 1;
+}
+.kotak-launch .commodity-filter { min-width: 0; margin: 0; }
+.kotak-launch .commodity-filter select { width: 100%; }
+.kotak-launch .kotak-available { grid-column: 1 / -1; margin: 0; padding: 0.55rem 0.7rem; }
+.kotak-side .angel-connect,
+.kotak-desk-scroll { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+.kotak-desk-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding-right: 2px;
+}
+.commodity-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f7fafc 100%);
+  border: 1px solid #e4ebf3;
+  border-radius: 16px;
+  padding: 0.85rem;
+  box-shadow: 0 8px 20px rgba(31, 78, 121, 0.06);
+}
+.commodity-card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.7rem; }
+.commodity-card-head strong { color: #1f4e79; font-size: 1.02rem; letter-spacing: -0.01em; }
+.commodity-card .board-close {
+  width: 28px; height: 28px; border-radius: 9px; border: 1px solid #e2e8f0; background: #fff; color: #64748b;
+}
+.commodity-card .angel-chain { border: 0; padding: 0; }
+.commodity-card .angel-filters { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.9fr) minmax(0, 1.05fr); gap: 0.45rem; margin-bottom: 0.65rem; }
+.commodity-card .angel-filters label,
+.commodity-future span {
+  color: #64748b; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase;
+}
+.commodity-card .angel-filters input,
+.commodity-card .angel-filters select {
+  height: 42px; border-color: #d7e1ec; border-radius: 12px; background: #fff; color: #0f172a;
+  font-size: 0.86rem; font-weight: 700; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.commodity-card .angel-filters input:focus,
+.commodity-card .angel-filters select:focus {
+  outline: none; border-color: #1f4e79; box-shadow: 0 0 0 3px rgba(31, 78, 121, 0.12);
+}
+.commodity-future { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.commodity-future strong {
+  display: flex; align-items: center; justify-content: center; height: 42px; padding: 0 0.4rem;
+  border: 0; border-radius: 12px; background: #eef4f9;
+  color: #1f4e79; font-size: 0.92rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.commodity-chain {
+  margin-top: 0.1rem;
+  border: 1px solid #e6eef6;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.commodity-chain-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  padding: 0.48rem 0.55rem;
+  background: #f4f8fb;
+  border-bottom: 1px solid #e6eef6;
+  color: #94a3b8;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.commodity-chain-head span:first-child { color: #15803d; }
+.commodity-chain-head span:last-child { color: #be123c; }
+.commodity-chain-head span:nth-child(2) { text-align: center; }
+.commodity-chain-head span:last-child { text-align: right; }
+.commodity-card .angel-side-stats { margin: 0.15rem 0 0.55rem; }
 .angel-filters { display: grid; grid-template-columns: 1fr 1fr 72px; gap: 0.55rem; margin-bottom: 0.7rem; }
 .angel-filters label { display: flex; flex-direction: column; gap: 0.3rem; color: #475569; font-size: 0.75rem; font-weight: 700; }
 .angel-filters input, .angel-filters select {
@@ -678,13 +864,28 @@ app-positions.is-dock { display: block; flex: 0 0 auto; min-height: 0; }
 .board-actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 .board-actions .angel-live-buy { margin-left: 0.25rem; }
 .board-actions .trade-start { margin-left: 0.25rem; }
-.strike-board-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.85fr); gap: 0.9rem; align-items: start; }
+.strike-board-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(520px, 1fr); gap: 0.9rem; align-items: start; }
 .chart-range { display: flex; gap: 0.35rem; margin-bottom: 0.35rem; }
 .chart-range button {
   height: 28px; border: 1px solid #dde3ee; border-radius: 999px; padding: 0 12px;
   background: #fff; color: #1f4e79; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer;
 }
 .chart-range button.is-on { background: #1f4e79; color: #fff; border-color: #1f4e79; }
+.kotak-page .chart-tools {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; flex-wrap: nowrap;
+  margin-bottom: 0.55rem; padding: 0.35rem; border: 1px solid #e4ebf3; border-radius: 14px; background: #f7fafc;
+}
+.kotak-page .chart-tools .chart-range,
+.kotak-page .chart-quotes { display: flex; align-items: center; gap: 0.3rem; margin: 0; min-width: 0; }
+.kotak-page .chart-tools .chart-range button,
+.kotak-page .chart-quotes button {
+  height: 30px; border-radius: 10px; padding: 0 0.55rem; font-size: 0.72rem; font-weight: 800; white-space: nowrap; cursor: pointer;
+}
+.kotak-page .chart-quotes .chart-mode { width: 32px; padding: 0; background: #fff; color: #1f4e79; border: 1px solid #d7e1ec; }
+.kotak-page .chart-quotes .chart-mode.is-on { background: #1f4e79; color: #fff; border-color: #1f4e79; }
+.kotak-page .chart-quotes .angel-live-buy { background: #ecfdf5; color: #166534; border: 1px solid #bbf7d0; }
+.kotak-page .chart-quotes .angel-live-sell { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
+.kotak-page .chart-quotes button:disabled { opacity: 0.45; cursor: not-allowed; }
 .strike-board .price-chart { height: 420px; }
 app-angel.is-popup { height: 100%; background: var(--bg); }
 app-angel.is-popup .angel-page { grid-template-columns: minmax(0, 1fr); background: var(--bg); padding: 0.7rem; }
@@ -741,6 +942,10 @@ app-angel.is-popup .strike-trade { max-height: 100%; overflow: auto; }
 .settings .trade-plan { margin-top: 0.2rem; }
 .settings .trade-plan p { font-size: 0.75rem; }
 .settings .angel-rounds { max-height: 280px; }
+.strike-trade .table-wrap.angel-rounds { overflow-x: hidden; }
+.strike-trade .angel-rounds th,
+.strike-trade .angel-rounds td { padding: 0.45rem 0.32rem; }
+.open-for { font-variant-numeric: tabular-nums; white-space: nowrap; color: #1f4e79; font-weight: 700; }
 .settings table { font-size: 0.72rem; }
 .settings th, .settings td { padding: 0.35rem 0.25rem; }
 .chain-last { font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
@@ -755,6 +960,24 @@ app-angel.is-popup .strike-trade { max-height: 100%; overflow: auto; }
 .angel-side table { table-layout: fixed; font-size: 0.78rem; }
 .angel-side th, .angel-side td { padding: 0.4rem 0.15rem; }
 .angel-chain { max-height: none; }
+.commodity-card .table-wrap.angel-chain {
+  max-height: 228px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.commodity-card .angel-chain td { padding: 0.48rem 0.45rem; border-bottom-color: #f1f5f9; }
+.commodity-card .angel-chain td:first-child { color: #166534; }
+.commodity-card .angel-chain td:last-child { color: #be123c; }
+.commodity-card .chain-strike {
+  text-decoration: none;
+  color: #1f4e79;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+}
+.commodity-card .angel-chain tbody tr:hover { background: #f8fafc; }
+.commodity-card tr.is-picked { outline: none; background: #e8f1fa; }
+.commodity-card tr.is-picked .chain-strike { background: #1f4e79; color: #fff; }
+.commodity-card tr.is-picked:hover { background: #e8f1fa; }
 .angel-chain th:nth-child(2), .angel-chain td:nth-child(2) { text-align: center; }
 .angel-chain th:last-child, .angel-chain td:last-child { text-align: right; }
 .chain-strike {

@@ -2,8 +2,8 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AlgoRound } from './strike-plan';
-import { AngelService } from './angel.service';
-import { KotakService } from './kotak.service';
+import { AngelFillSave, AngelOrderSave, AngelService } from './angel.service';
+import { KotakFillSave, KotakOrderSave, KotakService } from './kotak.service';
 import { API_BASE } from './api';
 import { AngelFillRow, AngelOrderRow, GoldMiniContract, MarketLotSave, ReportSide, TradeReport } from './models';
 import { currentUserId } from './user-store';
@@ -17,17 +17,17 @@ export class ReportService {
   private readonly soldAt = new Map<string, string>();
   private chain: Promise<void> = Promise.resolve();
 
-  load(from: Date, to: Date): Promise<TradeReport> {
-    return firstValueFrom(this.http.get<TradeReport>(`${API_BASE}/api/report`, {
-      params: { from: from.toISOString(), to: to.toISOString() }
-    }));
+  load(from: Date, to: Date, platform?: 'Angel' | 'Kotak'): Promise<TradeReport> {
+    const params: Record<string, string> = { from: from.toISOString(), to: to.toISOString() };
+    if (platform) params['platform'] = platform;
+    return firstValueFrom(this.http.get<TradeReport>(`${API_BASE}/api/report`, { params }));
   }
 
-  rememberRounds(expiry: string, strike: number, side: 'CE' | 'PE', contract: GoldMiniContract, rounds: AlgoRound[], live: boolean, stampSold = true): void {
+  rememberRounds(expiry: string, strike: number, side: 'CE' | 'PE', contract: GoldMiniContract, rounds: AlgoRound[], live: boolean, stampSold = true, platform: 'Angel' | 'Kotak' = 'Angel', lots = 1): void {
     for (const round of rounds) {
       if (!round?.at || !(round.buyPrice > 0)) continue;
       const sold = round.status === 'Sold';
-      const key = clientKey(expiry, strike, side, round.at, round.buyPrice);
+      const key = tradeKey(platform, expiry, strike, side, round.at, round.buyPrice);
       if (sold && stampSold && !this.soldAt.has(key)) this.soldAt.set(key, new Date().toISOString());
       const body: MarketLotSave = {
         clientKey: key,
@@ -36,42 +36,49 @@ export class ReportService {
         expiry,
         strike,
         side,
-        lots: 1,
+        lots: lots > 0 ? lots : 1,
         lotSize: contract.lotSize || 1,
         boughtAt: round.at,
-        soldAt: sold ? (this.soldAt.get(key) ?? round.at) : null,
+        soldAt: sold ? (this.soldAt.get(key) ?? round.closedAt ?? round.at) : null,
         buyPrice: round.buyPrice,
         sellPrice: round.sellPrice > 0 ? round.sellPrice : null,
         profit: Number.isFinite(round.profit) ? round.profit : null,
         status: sold ? 'Sold' : 'Hold',
         scenario: round.scenario || '',
-        live
+        live,
+        platform
       };
       this.queue(body);
     }
   }
 
+  saveBook(platform: 'Angel' | 'Kotak', orders: AngelOrderSave[] | KotakOrderSave[], fills: AngelFillSave[] | KotakFillSave[]): Promise<void> {
+    return firstValueFrom(this.http.put<void>(`${API_BASE}/api/report/book`, { orders, fills }, { params: { platform } })).then(() => undefined);
+  }
+
   async importLocalRounds(): Promise<void> {
     const userId = currentUserId();
     if (userId == null) return;
-    const prefix = `goldm_u_${userId}_strike_`;
+    const root = `goldm_u_${userId}_`;
     for (let index = 0; index < localStorage.length; index += 1) {
       const key = localStorage.key(index);
-      if (!key?.startsWith(prefix)) continue;
-      const parsed = parseStrikeKey(key.slice(prefix.length));
+      if (!key?.startsWith(root)) continue;
+      const name = key.slice(root.length);
+      const kotak = name.startsWith('kotak_strike_');
+      const parsed = kotak ? parseKotakKey(name.slice('kotak_strike_'.length)) : parseStrikeKey(name.startsWith('strike_') ? name.slice('strike_'.length) : '');
       if (!parsed) continue;
       try {
         const value = JSON.parse(localStorage.getItem(key) || '') as { rounds?: AlgoRound[]; token?: string };
         if (!Array.isArray(value.rounds)) continue;
         const contract: GoldMiniContract = {
           token: value.token || '',
-          symbol: `${parsed.side} ${parsed.strike}`,
+          symbol: kotak ? `${parsed.commodity} ${parsed.expiry} ${parsed.side} ${parsed.strike}` : `${parsed.side} ${parsed.strike}`,
           expiry: parsed.expiry,
           strike: parsed.strike,
           lotSize: 1,
           right: parsed.side
         };
-        this.rememberRounds(parsed.expiry, parsed.strike, parsed.side, contract, value.rounds, false, false);
+        this.rememberRounds(parsed.expiry, parsed.strike, parsed.side, contract, value.rounds, false, false, kotak ? 'Kotak' : 'Angel');
       } catch {
         // A damaged local board is skipped. The saved report rows stay.
       }
@@ -81,6 +88,7 @@ export class ReportService {
 
   async loadAngel(from: Date, to: Date): Promise<{ totals: ReportSide; orders: AngelOrderRow[]; fills: AngelFillRow[] }> {
     const book = await this.angel.orderHistory();
+    await this.saveBook('Angel', book.orders, book.fills).catch(() => undefined);
     const start = from.getTime();
     const end = to.getTime();
     const orders = book.orders
@@ -112,6 +120,7 @@ export class ReportService {
 
   async loadKotak(from: Date, to: Date): Promise<{ totals: ReportSide; orders: AngelOrderRow[]; fills: AngelFillRow[] }> {
     const book = await this.kotak.orderHistory();
+    await this.saveBook('Kotak', book.orders, book.fills).catch(() => undefined);
     const start = from.getTime();
     const end = to.getTime();
     const orders = book.orders
@@ -152,15 +161,26 @@ export class ReportService {
   }
 }
 
+function tradeKey(platform: string, expiry: string, strike: number, side: string, at: string, buyPrice: number): string {
+  const body = clientKey(expiry, strike, side, at, buyPrice);
+  return platform === 'Angel' ? body : `${platform}|${body}`.slice(0, 80);
+}
+
 function clientKey(expiry: string, strike: number, side: string, at: string, buyPrice: number): string {
   const stamp = at.replace(/[^0-9]/g, '').slice(0, 17);
   return `${expiry}|${strike}|${side}|${stamp}|${buyPrice}`.slice(0, 80);
 }
 
-function parseStrikeKey(value: string): { expiry: string; strike: number; side: 'CE' | 'PE' } | null {
+function parseStrikeKey(value: string): { commodity: string; expiry: string; strike: number; side: 'CE' | 'PE' } | null {
   const match = /^([^_]+)_(\d+)_(CE|PE)$/.exec(value);
   if (!match) return null;
-  return { expiry: match[1], strike: Number(match[2]), side: match[3] as 'CE' | 'PE' };
+  return { commodity: '', expiry: match[1], strike: Number(match[2]), side: match[3] as 'CE' | 'PE' };
+}
+
+function parseKotakKey(value: string): { commodity: string; expiry: string; strike: number; side: 'CE' | 'PE' } | null {
+  const match = /^([^_]+)_([^_]+)_(\d+)_(CE|PE)$/.exec(value);
+  if (!match) return null;
+  return { commodity: match[1], expiry: match[2], strike: Number(match[3]), side: match[4] as 'CE' | 'PE' };
 }
 
 function inRange(value: string, start: number, end: number): boolean {

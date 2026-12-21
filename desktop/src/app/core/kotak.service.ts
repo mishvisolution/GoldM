@@ -183,7 +183,9 @@ export class KotakService {
   async sendContract(contract: GoldMiniContract, side: 'BUY' | 'SELL', lots: number): Promise<number | null> {
     const quantity = Math.max(1, Math.round(lots)) * Math.max(1, contract.lotSize);
     await this.sendOrder('mcx_fo', contract.symbol, side, quantity);
-    const price = this.prices()[contract.token] ?? this.books()[contract.token]?.[side === 'BUY' ? 'sell' : 'buy'] ?? null;
+    const book = this.books()[contract.token];
+    const quote = side === 'BUY' ? book?.buy : book?.sell;
+    const price = this.prices()[contract.token] ?? quote ?? null;
     return price != null && price > 0 ? price : null;
   }
 
@@ -313,32 +315,34 @@ export class KotakService {
     const books: Record<string, DepthQuote> = { ...this.books() };
     const now = Math.floor(Date.now() / 1000);
     try {
-      for (let index = 0; index < this.watchTokens.length; index += 50) {
-        const batch = this.watchTokens.slice(index, index + 50);
+      for (let index = 0; index < this.watchTokens.length; index += 40) {
+        const batch = this.watchTokens.slice(index, index + 40);
         const symbols = batch.map((contract) => `mcx_fo|${contract.token}`).join(',');
-        const body = await firstValueFrom(this.http.get<unknown>(`${API_BASE}/api/kotak/quotes`, {
-          params: { symbols, quoteType: 'all' }
-        }));
-        const rows = Array.isArray(body) ? body : Array.isArray((body as { data?: unknown }).data) ? (body as { data: unknown[] }).data : [];
-        for (const row of rows) {
-          if (!row || typeof row !== 'object') continue;
-          const item = row as Record<string, unknown>;
-          const token = String(item['exchange_token'] ?? item['instrument_token'] ?? '').trim();
-          if (!token) continue;
-          const ltp = Number(item['ltp']);
-          if (Number.isFinite(ltp) && ltp > 0) {
-            prices[token] = ltp;
-            const history = this.ticks.get(token) ?? [];
-            history.push({ time: now, price: ltp });
-            this.ticks.set(token, history.filter((tick) => now - tick.time <= 86400));
+        try {
+          const body = await firstValueFrom(this.http.get<unknown>(`${API_BASE}/api/kotak/quotes`, {
+            params: { symbols, quoteType: 'all' }
+          }));
+          const rows = Array.isArray(body) ? body : Array.isArray((body as { data?: unknown }).data) ? (body as { data: unknown[] }).data : [];
+          for (const row of rows) {
+            if (!row || typeof row !== 'object') continue;
+            const item = row as Record<string, unknown>;
+            const token = String(item['exchange_token'] ?? item['instrument_token'] ?? '').trim();
+            if (!token) continue;
+            const ltp = Number(item['ltp']);
+            if (Number.isFinite(ltp) && ltp > 0) {
+              prices[token] = ltp;
+              const history = this.ticks.get(token) ?? [];
+              history.push({ time: now, price: ltp });
+              this.ticks.set(token, history.filter((tick) => now - tick.time <= 86400));
+            }
+            const depth = item['depth'] as { buy?: { price?: string | number }[]; sell?: { price?: string | number }[] } | undefined;
+            books[token] = {
+              buy: bestAsk(depth?.sell),
+              sell: bestBid(depth?.buy)
+            };
           }
-          const depth = item['depth'] as { buy?: { price?: string }[]; sell?: { price?: string }[] } | undefined;
-          const buy = Number(depth?.buy?.[0]?.price);
-          const sell = Number(depth?.sell?.[0]?.price);
-          books[token] = {
-            buy: Number.isFinite(buy) && buy > 0 ? buy : null,
-            sell: Number.isFinite(sell) && sell > 0 ? sell : null
-          };
+        } catch {
+          // Keep the quotes already read. The next poll retries this batch.
         }
       }
       this.prices.set(prices);
@@ -355,6 +359,24 @@ export class KotakService {
       throw new Error(errorMessage(error, 'Kotak Neo could not be reached.'));
     }
   }
+}
+
+function bestBid(levels?: { price?: string | number }[]): number | null {
+  let best = 0;
+  for (const level of levels ?? []) {
+    const price = Number(level?.price);
+    if (Number.isFinite(price) && price > best) best = price;
+  }
+  return best > 0 ? best : null;
+}
+
+function bestAsk(levels?: { price?: string | number }[]): number | null {
+  let best = 0;
+  for (const level of levels ?? []) {
+    const price = Number(level?.price);
+    if (Number.isFinite(price) && price > 0 && (best === 0 || price < best)) best = price;
+  }
+  return best > 0 ? best : null;
 }
 
 function rowsOf(body: KotakBookBody): Record<string, unknown>[] {

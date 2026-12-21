@@ -12,6 +12,8 @@ public class AppUser
     public string Role { get; set; } = "User";
     public bool AllowMultipleDevices { get; set; }
     public bool LiveTrading { get; set; }
+    public bool LiveAngel { get; set; }
+    public bool LiveKotak { get; set; }
     public bool AllowAngel { get; set; } = true;
     public bool AllowKotak { get; set; } = true;
     public string? BoundMachineId { get; set; }
@@ -121,6 +123,9 @@ public class MarketLot
     public string Status { get; set; } = "Hold";
     public string Scenario { get; set; } = "";
     public bool Live { get; set; }
+    public string Platform { get; set; } = "Angel";
+    public string BuyOrderId { get; set; } = "";
+    public string SellOrderId { get; set; } = "";
     public AppUser? User { get; set; }
 }
 
@@ -147,6 +152,7 @@ public class AngelOrder
     public string Expiry { get; set; } = "";
     public int? LotSize { get; set; }
     public string Note { get; set; } = "";
+    public string Platform { get; set; } = "Angel";
     public AppUser? User { get; set; }
 }
 
@@ -161,5 +167,6 @@ public class AngelFill
     public decimal FillPrice { get; set; }
     public decimal FillSize { get; set; }
     public DateTime FilledAt { get; set; }
+    public string Platform { get; set; } = "Angel";
     public AppUser? User { get; set; }
 }

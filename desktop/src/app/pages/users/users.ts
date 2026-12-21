@@ -25,7 +25,8 @@ export class UsersPage implements OnInit {
   readonly role = signal('User');
   readonly expiresOn = signal('');
   readonly allowMany = signal(false);
-  readonly liveTrading = signal(false);
+  readonly liveAngel = signal(false);
+  readonly liveKotak = signal(false);
   readonly allowAngel = signal(true);
   readonly allowKotak = signal(true);
   readonly platformFilter = signal<'all' | 'angel' | 'kotak'>('all');
@@ -92,9 +93,10 @@ export class UsersPage implements OnInit {
     this.role.set(row.role === 'Admin' ? 'Admin' : 'User');
     this.expiresOn.set(row.expiresOn ?? '');
     this.allowMany.set(row.allowMultipleDevices);
-    this.liveTrading.set(row.liveTrading);
     this.allowAngel.set(row.allowAngel !== false);
     this.allowKotak.set(row.allowKotak !== false);
+    this.liveAngel.set(row.allowAngel !== false && (row.liveAngel === true || (row.liveAngel == null && row.liveTrading)));
+    this.liveKotak.set(row.allowKotak !== false && (row.liveKotak === true || (row.liveKotak == null && row.liveTrading)));
     this.clearMachine.set(false);
     this.machineId.set(row.boundMachineId ?? '');
     queueMicrotask(() => this.accountForm?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -143,6 +145,16 @@ export class UsersPage implements OnInit {
   setPlatformFilter(platform: 'all' | 'angel' | 'kotak'): void {
     this.platformFilter.set(platform);
     this.page.set(1);
+  }
+
+  setAllowAngel(allowed: boolean): void {
+    this.allowAngel.set(allowed);
+    if (!allowed) this.liveAngel.set(false);
+  }
+
+  setAllowKotak(allowed: boolean): void {
+    this.allowKotak.set(allowed);
+    if (!allowed) this.liveKotak.set(false);
   }
 
   platformLabel(row: UserProfile): string {
@@ -194,7 +206,9 @@ export class UsersPage implements OnInit {
         phone: this.phone(),
         pin: this.pin(),
         allowMultipleDevices: this.role() === 'Admin' || this.allowMany(),
-        liveTrading: this.liveTrading(),
+        liveTrading: this.liveAngel() || this.liveKotak(),
+        liveAngel: this.allowAngel() && this.liveAngel(),
+        liveKotak: this.allowKotak() && this.liveKotak(),
         allowAngel: this.allowAngel(),
         allowKotak: this.allowKotak(),
         role: this.role(),
@@ -223,7 +237,9 @@ export class UsersPage implements OnInit {
         phone: this.phone(),
         pin: this.pin(),
         allowMultipleDevices: this.role() === 'Admin' || this.allowMany(),
-        liveTrading: this.liveTrading(),
+        liveTrading: this.liveAngel() || this.liveKotak(),
+        liveAngel: this.allowAngel() && this.liveAngel(),
+        liveKotak: this.allowKotak() && this.liveKotak(),
         allowAngel: this.allowAngel(),
         allowKotak: this.allowKotak(),
         isActive: row.isActive,
@@ -250,7 +266,9 @@ export class UsersPage implements OnInit {
       phone: row.phone ?? '',
       pin: '',
       allowMultipleDevices: row.allowMultipleDevices,
-      liveTrading: row.liveTrading,
+      liveTrading: row.liveAngel === true || row.liveKotak === true || row.liveTrading,
+      liveAngel: row.allowAngel !== false && (row.liveAngel === true || (row.liveAngel == null && row.liveTrading)),
+      liveKotak: row.allowKotak !== false && (row.liveKotak === true || (row.liveKotak == null && row.liveTrading)),
       allowAngel: row.allowAngel !== false,
       allowKotak: row.allowKotak !== false,
       isActive: active,
@@ -270,7 +288,8 @@ export class UsersPage implements OnInit {
     this.role.set('User');
     this.expiresOn.set('');
     this.allowMany.set(false);
-    this.liveTrading.set(false);
+    this.liveAngel.set(false);
+    this.liveKotak.set(false);
     this.allowAngel.set(true);
     this.allowKotak.set(true);
     this.clearMachine.set(false);

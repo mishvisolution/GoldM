@@ -104,6 +104,18 @@ public static class DatabaseBootstrap
         IF COL_LENGTH(N'dbo.Users', N'AllowKotak') IS NULL
             ALTER TABLE dbo.Users ADD AllowKotak BIT NOT NULL CONSTRAINT DF_Users_AllowKotak DEFAULT (1);
 
+        IF COL_LENGTH(N'dbo.Users', N'LiveAngel') IS NULL
+        BEGIN
+            ALTER TABLE dbo.Users ADD LiveAngel BIT NOT NULL CONSTRAINT DF_Users_LiveAngel DEFAULT (0);
+            EXEC(N'UPDATE dbo.Users SET LiveAngel = LiveTrading WHERE AllowAngel = 1');
+        END;
+
+        IF COL_LENGTH(N'dbo.Users', N'LiveKotak') IS NULL
+        BEGIN
+            ALTER TABLE dbo.Users ADD LiveKotak BIT NOT NULL CONSTRAINT DF_Users_LiveKotak DEFAULT (0);
+            EXEC(N'UPDATE dbo.Users SET LiveKotak = LiveTrading WHERE AllowKotak = 1');
+        END;
+
         IF COL_LENGTH(N'dbo.Users', N'BoundMachineId') IS NULL
             ALTER TABLE dbo.Users ADD BoundMachineId NVARCHAR(80) NULL;
 
@@ -241,6 +253,26 @@ public static class DatabaseBootstrap
             );
             CREATE INDEX IX_AngelFills_User_FilledAt ON dbo.AngelFills(UserId, FilledAt DESC);
         END;
+
+        IF COL_LENGTH(N'dbo.MarketLots', N'Platform') IS NULL
+            ALTER TABLE dbo.MarketLots ADD Platform NVARCHAR(10) NOT NULL CONSTRAINT DF_MarketLots_Platform DEFAULT (N'Angel');
+        IF COL_LENGTH(N'dbo.MarketLots', N'BuyOrderId') IS NULL
+            ALTER TABLE dbo.MarketLots ADD BuyOrderId NVARCHAR(40) NOT NULL CONSTRAINT DF_MarketLots_BuyOrder DEFAULT (N'');
+        IF COL_LENGTH(N'dbo.MarketLots', N'SellOrderId') IS NULL
+            ALTER TABLE dbo.MarketLots ADD SellOrderId NVARCHAR(40) NOT NULL CONSTRAINT DF_MarketLots_SellOrder DEFAULT (N'');
+        IF COL_LENGTH(N'dbo.AngelOrders', N'Platform') IS NULL
+            ALTER TABLE dbo.AngelOrders ADD Platform NVARCHAR(10) NOT NULL CONSTRAINT DF_AngelOrders_Platform DEFAULT (N'Angel');
+        IF COL_LENGTH(N'dbo.AngelFills', N'Platform') IS NULL
+            ALTER TABLE dbo.AngelFills ADD Platform NVARCHAR(10) NOT NULL CONSTRAINT DF_AngelFills_Platform DEFAULT (N'Angel');
+
+        IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UQ_AngelOrders_User_Order')
+            ALTER TABLE dbo.AngelOrders DROP CONSTRAINT UQ_AngelOrders_User_Order;
+        IF NOT EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UQ_AngelOrders_User_Platform_Order')
+            ALTER TABLE dbo.AngelOrders ADD CONSTRAINT UQ_AngelOrders_User_Platform_Order UNIQUE (UserId, Platform, OrderId);
+        IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UQ_AngelFills_User_Fill')
+            ALTER TABLE dbo.AngelFills DROP CONSTRAINT UQ_AngelFills_User_Fill;
+        IF NOT EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UQ_AngelFills_User_Platform_Fill')
+            ALTER TABLE dbo.AngelFills ADD CONSTRAINT UQ_AngelFills_User_Platform_Fill UNIQUE (UserId, Platform, OrderId, FillId);
         """;
 
     public static async Task EnsureCreatedAsync(string connectionString, CancellationToken cancellationToken = default)

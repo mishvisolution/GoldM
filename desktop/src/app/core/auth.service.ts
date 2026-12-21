@@ -71,6 +71,8 @@ export class AuthService {
     pin: string;
     allowMultipleDevices: boolean;
     liveTrading: boolean;
+    liveAngel: boolean;
+    liveKotak: boolean;
     allowAngel: boolean;
     allowKotak: boolean;
     role: string;
@@ -86,6 +88,8 @@ export class AuthService {
     pin: string;
     allowMultipleDevices: boolean;
     liveTrading: boolean;
+    liveAngel: boolean;
+    liveKotak: boolean;
     allowAngel: boolean;
     allowKotak: boolean;
     isActive: boolean;

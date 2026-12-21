@@ -103,8 +103,29 @@ public class KotakController(
         TradeGet("/quick/user/trades", cancellationToken);
 
     [HttpGet("limits")]
-    public Task<ActionResult<JsonElement>> Limits(CancellationToken cancellationToken) =>
-        TradeGet("/quick/user/limits", cancellationToken);
+    public async Task<ActionResult<JsonElement>> Limits(CancellationToken cancellationToken)
+    {
+        var session = CurrentSession();
+        if (session is null)
+        {
+            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+        }
+
+        try
+        {
+            var body = await KotakClient.PostFormAsync(
+                httpFactory.CreateClient("kotak"),
+                session,
+                "/quick/user/limits",
+                """{"seg":"ALL","exch":"ALL","prod":"ALL"}""",
+                cancellationToken);
+            return Ok(body);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+        {
+            return BadRequest(new { message = ex is InvalidOperationException ? ex.Message : "Kotak Neo could not be reached." });
+        }
+    }
 
     [HttpGet("commodities")]
     public async Task<ActionResult<IReadOnlyList<CommodityResponse>>> Commodities(CancellationToken cancellationToken)

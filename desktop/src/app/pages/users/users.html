@@ -55,19 +55,23 @@
           Allow more than one computer
         </label>
         <label class="user-check">
-          <input type="checkbox" [checked]="allowAngel()" (change)="allowAngel.set(checked($event))" />
+          <input type="checkbox" [checked]="allowAngel()" (change)="setAllowAngel(checked($event))" />
           Angel One
         </label>
         <label class="user-check">
-          <input type="checkbox" [checked]="allowKotak()" (change)="allowKotak.set(checked($event))" />
+          <input type="checkbox" [checked]="liveAngel()" [disabled]="!allowAngel()" (change)="liveAngel.set(checked($event))" />
+          Start actual trade on Angel One
+        </label>
+        <label class="user-check">
+          <input type="checkbox" [checked]="allowKotak()" (change)="setAllowKotak(checked($event))" />
           Kotak Neo
         </label>
         <label class="user-check">
-          <input type="checkbox" [checked]="liveTrading()" (change)="liveTrading.set(checked($event))" />
-          Start actual trade
+          <input type="checkbox" [checked]="liveKotak()" [disabled]="!allowKotak()" (change)="liveKotak.set(checked($event))" />
+          Start actual trade on Kotak Neo
         </label>
       </div>
-      <p class="user-platform-note">Choose one or more platforms. Start actual trade applies to every selected platform.</p>
+      <p class="user-platform-note">Choose one or more platforms. Each platform can be live or paper on its own.</p>
     </div>
     <button type="button" class="settings-save" [disabled]="busyId() !== null" (click)="submit()">
       {{ editing() ? 'Save changes' : 'Create user' }}
@@ -124,7 +128,7 @@
                 <td [class.down]="isExpired(row.expiresOn)">{{ expiryLabel(row.expiresOn) }}</td>
                 <td>{{ row.role === 'Admin' || row.allowMultipleDevices ? 'Any computer' : (row.boundMachineId ? 'One computer' : 'Not linked') }}</td>
                 <td>{{ platformLabel(row) }}</td>
-                <td><span class="hold-pill" [class.is-sold]="!row.liveTrading">{{ liveTradeLabel(row) }}</span></td>
+                <td><span class="hold-pill" [class.is-sold]="!row.liveAngel && !row.liveKotak">{{ liveTradeLabel(row) }}</span></td>
                 <td>
                   <span class="hold-pill" [class.is-sold]="!row.isActive">{{ row.isActive ? 'Active' : 'Inactive' }}</span>
                 </td>

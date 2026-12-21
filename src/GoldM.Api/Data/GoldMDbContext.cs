@@ -137,6 +137,9 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.Profit).HasPrecision(18, 4);
             entity.Property(x => x.Status).HasMaxLength(10);
             entity.Property(x => x.Scenario).HasMaxLength(20);
+            entity.Property(x => x.Platform).HasMaxLength(10);
+            entity.Property(x => x.BuyOrderId).HasMaxLength(40);
+            entity.Property(x => x.SellOrderId).HasMaxLength(40);
             entity.HasIndex(x => new { x.UserId, x.ClientKey }).IsUnique();
             entity.HasIndex(x => new { x.UserId, x.BoughtAt });
             entity.HasOne(x => x.User)
@@ -166,7 +169,8 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.OptionType).HasMaxLength(8);
             entity.Property(x => x.Expiry).HasMaxLength(40);
             entity.Property(x => x.Note).HasMaxLength(300);
-            entity.HasIndex(x => new { x.UserId, x.OrderId }).IsUnique();
+            entity.Property(x => x.Platform).HasMaxLength(10);
+            entity.HasIndex(x => new { x.UserId, x.Platform, x.OrderId }).IsUnique();
             entity.HasIndex(x => new { x.UserId, x.OrderedAt });
             entity.HasOne(x => x.User)
                 .WithMany()
@@ -184,7 +188,8 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.Side).HasMaxLength(8);
             entity.Property(x => x.FillPrice).HasPrecision(18, 4);
             entity.Property(x => x.FillSize).HasPrecision(18, 4);
-            entity.HasIndex(x => new { x.UserId, x.OrderId, x.FillId }).IsUnique();
+            entity.Property(x => x.Platform).HasMaxLength(10);
+            entity.HasIndex(x => new { x.UserId, x.Platform, x.OrderId, x.FillId }).IsUnique();
             entity.HasIndex(x => new { x.UserId, x.FilledAt });
             entity.HasOne(x => x.User)
                 .WithMany()

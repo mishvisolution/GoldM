@@ -13,6 +13,8 @@ public record UserResponse(
     string Role,
     bool AllowMultipleDevices,
     bool LiveTrading,
+    bool LiveAngel,
+    bool LiveKotak,
     bool AllowAngel,
     bool AllowKotak,
     string? BoundMachineId,
@@ -98,6 +100,8 @@ public record CreateUserRequest(
     string? Pin,
     bool AllowMultipleDevices,
     bool LiveTrading,
+    bool? LiveAngel,
+    bool? LiveKotak,
     bool AllowAngel,
     bool AllowKotak,
     string? Role,
@@ -110,6 +114,8 @@ public record UpdateUserRequest(
     string? Pin,
     bool? AllowMultipleDevices,
     bool? LiveTrading,
+    bool? LiveAngel,
+    bool? LiveKotak,
     bool? AllowAngel,
     bool? AllowKotak,
     bool? IsActive,
@@ -205,7 +211,10 @@ public record MarketLotRequest(
     decimal? Profit,
     string Status,
     string? Scenario,
-    bool Live);
+    bool Live,
+    string? Platform = null,
+    string? BuyOrderId = null,
+    string? SellOrderId = null);
 
 public record MarketLotResponse(
     long MarketLotId,
@@ -224,7 +233,10 @@ public record MarketLotResponse(
     decimal? Profit,
     string Status,
     string Scenario,
-    bool Live);
+    bool Live,
+    string Platform,
+    string BuyOrderId,
+    string SellOrderId);
 
 public record AngelOrderSave(
     string OrderId,
@@ -273,7 +285,10 @@ public record GoldmReportRow(
     string Status,
     string Scenario,
     decimal? Profit,
-    bool Live);
+    bool Live,
+    string Platform,
+    string BuyOrderId,
+    string SellOrderId);
 
 public record AngelOrderResponse(
     string OrderId,

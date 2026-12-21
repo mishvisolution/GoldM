@@ -2,7 +2,7 @@
   <div>
     <span class="kicker">{{ broker() === 'kotak' ? 'Kotak Neo' : 'Angel One' }}</span>
     <h1>Transactions and profit or loss</h1>
-    <p>The last 30 days open first. Change the dates to check an earlier day, with each transaction and its profit or loss.</p>
+    <p>Trades taken in GoldM are saved here and linked to the platform order history for the dates you choose.</p>
   </div>
   <button type="button" class="ghost-btn" (click)="reload()">Refresh</button>
 </section>
@@ -27,6 +27,77 @@
   <p class="form-error">{{ error() }}</p>
 }
 
+<section class="panel">
+  <header class="panel-head">
+    <div>
+      <span class="kicker">GoldM</span>
+      <h2>Trades taken here</h2>
+    </div>
+    <strong [class.up]="goldmTotals().net > 0" [class.down]="goldmTotals().net < 0">{{ goldmTotals().net | number:'1.2-2' }}</strong>
+  </header>
+  <p class="muted">Paper and live trades opened in GoldM are stored for this platform. A live trade shows the matching broker order after that order history has been loaded.</p>
+  <div class="report-kpis">
+    <article>
+      <span>Trades</span>
+      <strong>{{ goldmTotals().count }}</strong>
+    </article>
+    <article>
+      <span>Profit</span>
+      <strong class="up">{{ goldmTotals().profit | number:'1.2-2' }}</strong>
+    </article>
+    <article>
+      <span>Loss</span>
+      <strong class="down">{{ goldmTotals().loss | number:'1.2-2' }}</strong>
+    </article>
+    <article>
+      <span>Net</span>
+      <strong [class.up]="goldmTotals().net > 0" [class.down]="goldmTotals().net < 0">{{ goldmTotals().net | number:'1.2-2' }}</strong>
+    </article>
+  </div>
+  @if (!loading() && goldmRows().length === 0) {
+    <p class="empty">No GoldM trades for these dates.</p>
+  } @else if (goldmRows().length > 0) {
+    <div class="table-wrap">
+      <table class="positions-table">
+        <thead>
+          <tr>
+            <th>Opened</th>
+            <th>Closed</th>
+            <th>Symbol</th>
+            <th>Side</th>
+            <th>Lots</th>
+            <th>Buy</th>
+            <th>Sell</th>
+            <th>Status</th>
+            <th>P/L</th>
+            <th>Mode</th>
+            <th>Buy order</th>
+            <th>Sell order</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of goldmRows(); track row.id) {
+            <tr>
+              <td>{{ row.boughtAt | date:'dd MMM yyyy HH:mm:ss' }}</td>
+              <td>{{ row.soldAt ? (row.soldAt | date:'dd MMM yyyy HH:mm:ss') : '—' }}</td>
+              <td>{{ row.symbol }}</td>
+              <td>{{ row.side }}</td>
+              <td>{{ row.lots | number:'1.0-2' }}</td>
+              <td>{{ row.buyPrice | number:'1.2-2' }}</td>
+              <td>{{ row.sellPrice == null ? '—' : (row.sellPrice | number:'1.2-2') }}</td>
+              <td>{{ row.status }}</td>
+              <td [class.up]="(row.profit ?? 0) > 0" [class.down]="(row.profit ?? 0) < 0">{{ row.profit == null ? '—' : (row.profit | number:'1.2-2') }}</td>
+              <td>{{ row.live ? 'Live' : 'Paper' }}</td>
+              <td>{{ row.buyOrderId || '—' }}</td>
+              <td>{{ row.sellOrderId || '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
 @if (broker() !== 'kotak') {
 <section class="panel">
   <header class="panel-head">
@@ -36,7 +107,7 @@
     </div>
     <strong [class.up]="angelTotals().net > 0" [class.down]="angelTotals().net < 0">{{ angelTotals().net | number:'1.2-2' }}</strong>
   </header>
-  <p class="muted">Order history is loaded from Angel One. Profit and loss uses the filled buys and sells Angel One returns.</p>
+  <p class="muted">Order history is saved from Angel One and shown for the dates you choose. Profit and loss uses the filled buys and sells.</p>
   @if (angelNote()) {
     <p class="muted">{{ angelNote() }}</p>
   }
@@ -147,7 +218,7 @@
     </div>
     <strong [class.up]="kotakTotals().net > 0" [class.down]="kotakTotals().net < 0">{{ kotakTotals().net | number:'1.2-2' }}</strong>
   </header>
-  <p class="muted">Order history is loaded from Kotak Neo. Profit and loss uses the filled buys and sells Kotak Neo returns.</p>
+  <p class="muted">Order history is saved from Kotak Neo and shown for the dates you choose. Profit and loss uses the filled buys and sells.</p>
   @if (kotakNote()) {
     <p class="muted">{{ kotakNote() }}</p>
   }

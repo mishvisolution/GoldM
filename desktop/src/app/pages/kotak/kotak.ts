@@ -6,7 +6,9 @@ import { DeskLock } from '../../core/desk-lock';
 import { KotakService } from '../../core/kotak.service';
 import { decideLot, emptyPlan, filterStep, FilterStep, LotPlan, TradeWindow } from '../../core/lot-plan';
 import { Commodity, GoldMiniContract } from '../../core/models';
-import { AlgoRound, AlgoView } from '../../core/strike-plan';
+import { liveKotak } from '../../core/platforms';
+import { ReportService } from '../../core/report.service';
+import { AlgoRound, AlgoView, tradeOpenFor } from '../../core/strike-plan';
 import { TradeSettings } from '../../core/trade-settings';
 import { currentUserId, readUserItem, writeUserItem } from '../../core/user-store';
 import { PriceChart } from '../../shared/price-chart';
@@ -15,6 +17,20 @@ interface ChainRow {
   strike: number;
   call: GoldMiniContract | null;
   put: GoldMiniContract | null;
+}
+
+interface CommodityDesk {
+  commodity: string;
+  commodityName: string;
+  expiry: string;
+  expiries: string[];
+  strikeFilter: string;
+  lots: number;
+  future: GoldMiniContract | null;
+  options: GoldMiniContract[];
+  rows: ChainRow[];
+  loading: boolean;
+  error: string | null;
 }
 
 type FilterKey = 'lotSize' | 'profit' | 'loss' | 'minutes' | 'lotSize2' | 'profit2' | 'loss2' | 'minutes2' | 'lotSize3' | 'profit3' | 'loss3' | 'minutes3';
@@ -36,8 +52,14 @@ interface StrikeFilter {
 
 interface StrikeBoard {
   key: string;
+  commodity: string;
+  commodityName: string;
+  expiry: string;
   strike: number;
   side: 'CE' | 'PE';
+  call: GoldMiniContract | null;
+  put: GoldMiniContract | null;
+  lots: number;
   chart: 'candle' | 'line';
   range: 'hour' | 'day';
   trading: boolean;
@@ -66,24 +88,21 @@ export class KotakPage implements OnInit, OnDestroy {
   private readonly desk = inject(DeskLock);
   readonly kotak = inject(KotakService);
   readonly trade = inject(TradeSettings);
+  private readonly report = inject(ReportService);
   @ViewChild('commodityPick') private commodityPick?: ElementRef<HTMLSelectElement>;
-  private chainTicket = 0;
+  private commodityTicket = 0;
+  private readonly deskTickets = new Map<string, number>();
 
-  readonly loading = signal(false);
   readonly error = signal<string | null>(null);
-  readonly expiries = signal<string[]>([]);
-  readonly expiry = signal('');
-  readonly future = signal<GoldMiniContract | null>(null);
-  readonly rows = signal<ChainRow[]>([]);
-  readonly lots = signal(1);
   readonly ordering = signal<string | null>(null);
   readonly mpin = signal('');
   readonly totp = signal('');
-  readonly strikeFilter = signal('');
   readonly brokerLot = signal<AngelPosition | null>(null);
   readonly commodities = signal<Commodity[]>([]);
   readonly commodity = signal(readUserItem(currentUserId(), 'kotak_commodity') || 'GOLDM');
+  readonly desks = signal<CommodityDesk[]>([]);
   readonly boards = signal<StrikeBoard[]>([]);
+  readonly initiated = computed(() => this.desks().some((desk) => desk.commodity === this.commodity()));
   readonly filterRows: { key: FilterKey; label: string; step: string }[][] = [
     [
       { key: 'lotSize', label: 'Lot size', step: '1' },
@@ -104,10 +123,6 @@ export class KotakPage implements OnInit, OnDestroy {
       { key: 'minutes3', label: 'Min', step: '1' }
     ]
   ];
-  readonly visibleRows = computed(() => filterStrikes(this.rows(), this.strikeFilter()));
-  readonly atm = computed(() => nearestStrike(this.rows(), this.kotak.prices()[this.future()?.token ?? '']));
-
-  private options: GoldMiniContract[] = [];
   private readonly sending = new Set<string>();
   private readonly acting = signal(0);
   private readonly clock = signal(Date.now());
@@ -116,19 +131,25 @@ export class KotakPage implements OnInit, OnDestroy {
   constructor() {
     effect(() => this.followBoards());
     effect(() => {
-      if (this.kotak.connected()) void this.loadChain();
+      const live = this.liveTrading();
+      for (const board of this.boards()) {
+        const contract = this.contractOf(board);
+        if (!contract || board.rounds.length === 0) continue;
+        this.report.rememberRounds(board.expiry, board.strike, board.side, contract, board.rounds, live, true, 'Kotak', board.lots);
+      }
     });
     effect(() => {
-      const expiry = this.expiry();
-      if (!expiry) return;
-      for (const board of this.boards()) saveBoardState(expiry, board);
+      if (this.kotak.connected()) void this.loadCommodities();
+    });
+    effect(() => {
+      for (const board of this.boards()) saveBoardState(board);
     });
   }
 
   ngOnInit(): void {
     this.mpin.set(this.kotak.mpin());
     void this.auth.refresh();
-    if (this.kotak.connected()) void this.loadChain();
+    if (this.kotak.connected()) void this.loadCommodities();
   }
 
   ngOnDestroy(): void {
@@ -143,34 +164,25 @@ export class KotakPage implements OnInit, OnDestroy {
     }
   }
 
-  async loadChain(): Promise<void> {
+  async loadCommodities(): Promise<void> {
     if (!this.kotak.connected()) return;
-    const ticket = ++this.chainTicket;
-    this.loading.set(true);
+    const ticket = ++this.commodityTicket;
     this.error.set(null);
     try {
       const list = await this.kotak.commodities();
-      if (ticket !== this.chainTicket) return;
+      if (ticket !== this.commodityTicket) return;
       this.commodities.set(list);
       const selected = list.some((item) => item.code === this.commodity())
         ? this.commodity()
         : list.find((item) => item.code === 'GOLDM')?.code ?? list[0]?.code ?? 'GOLDM';
       this.commodity.set(selected);
       writeUserItem(currentUserId(), 'kotak_commodity', selected);
-      const chain = await this.kotak.chain(selected);
-      if (ticket !== this.chainTicket) return;
-      this.future.set(chain.future);
-      this.options = chain.options;
-      const expiries = [...new Set(chain.options.map((option) => option.expiry))].sort((left, right) => expiryTime(left) - expiryTime(right));
-      this.expiries.set(expiries);
-      this.expiry.set(this.expiry() && expiries.includes(this.expiry()) ? this.expiry() : expiries[0] ?? '');
-      this.applyExpiry();
+      for (const desk of this.desks()) void this.loadDesk(desk.commodity);
     } catch (error) {
-      if (ticket !== this.chainTicket) return;
-      this.error.set(error instanceof Error ? error.message : 'The option chain could not be loaded.');
+      if (ticket !== this.commodityTicket) return;
+      this.error.set(error instanceof Error ? error.message : 'The commodity list could not be loaded.');
     } finally {
-      if (ticket === this.chainTicket) this.loading.set(false);
-      this.alignCommoditySelect();
+      if (ticket === this.commodityTicket) this.alignCommoditySelect();
     }
   }
 
@@ -179,28 +191,57 @@ export class KotakPage implements OnInit, OnDestroy {
     if (!code || code === this.commodity()) return;
     this.commodity.set(code);
     writeUserItem(currentUserId(), 'kotak_commodity', code);
-    this.expiry.set('');
-    this.strikeFilter.set('');
-    this.boards.set([]);
-    void this.loadChain();
   }
 
   commodityName(): string {
     return this.commodities().find((item) => item.code === this.commodity())?.name ?? this.commodity();
   }
 
-  chooseExpiry(event: Event): void {
-    this.expiry.set((event.target as HTMLSelectElement).value);
-    this.applyExpiry();
+  async initiate(): Promise<void> {
+    if (!this.kotak.connected()) {
+      this.error.set('Connect to Kotak Neo before initiating a commodity.');
+      return;
+    }
+    const code = this.commodity();
+    if (!code || this.desks().some((desk) => desk.commodity === code)) return;
+    this.error.set(null);
+    this.desks.update((list) => [...list, emptyDesk(code, this.commodityName())]);
+    await this.loadDesk(code);
   }
 
-  setStrikeFilter(event: Event): void {
-    this.strikeFilter.set((event.target as HTMLInputElement).value);
+  closeDesk(desk: CommodityDesk): void {
+    if (this.boards().some((board) => board.commodity === desk.commodity && board.trading)) return;
+    this.desks.update((list) => list.filter((item) => item.commodity !== desk.commodity));
+    this.boards.update((list) => list.filter((board) => board.commodity !== desk.commodity));
+    this.syncWatch();
   }
 
-  setLots(event: Event): void {
+  deskLocked(desk: CommodityDesk): boolean {
+    return this.boards().some((board) => board.commodity === desk.commodity && board.trading);
+  }
+
+  chooseExpiry(desk: CommodityDesk, event: Event): void {
+    this.patchDesk(desk.commodity, { expiry: (event.target as HTMLSelectElement).value });
+    this.applyDeskExpiry(desk.commodity);
+  }
+
+  setStrikeFilter(desk: CommodityDesk, event: Event): void {
+    this.patchDesk(desk.commodity, { strikeFilter: (event.target as HTMLInputElement).value });
+  }
+
+  setLots(desk: CommodityDesk, event: Event): void {
     const value = Math.round(Number((event.target as HTMLInputElement).value));
-    this.lots.set(Number.isFinite(value) && value > 0 ? value : 1);
+    const lots = Number.isFinite(value) && value > 0 ? value : 1;
+    this.patchDesk(desk.commodity, { lots });
+    this.boards.update((list) => list.map((board) => board.commodity === desk.commodity ? { ...board, lots } : board));
+  }
+
+  visibleRows(desk: CommodityDesk): ChainRow[] {
+    return filterStrikes(desk.rows, desk.strikeFilter);
+  }
+
+  atm(desk: CommodityDesk): number | null {
+    return nearestStrike(desk.rows, this.kotak.prices()[desk.future?.token ?? '']);
   }
 
   strikeValue(board: StrikeBoard, key: FilterKey): number {
@@ -276,17 +317,17 @@ export class KotakPage implements OnInit, OnDestroy {
       await this.kotak.connect(this.kotak.mobile(), this.kotak.ucc(), this.kotak.accessToken(), this.mpin() || this.kotak.mpin(), this.totp());
       this.mpin.set('');
       this.totp.set('');
-      await this.loadChain();
+      await this.loadCommodities();
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Kotak Neo login failed.');
     }
   }
 
-  openStrike(row: ChainRow): void {
+  openStrike(desk: CommodityDesk, row: ChainRow): void {
     const side: 'CE' | 'PE' = row.call ? 'CE' : 'PE';
-    const key = `${row.strike}-${side}`;
+    const key = boardKey(desk.commodity, desk.expiry, row.strike, side);
     if (this.boards().some((board) => board.key === key)) return;
-    const board = emptyBoard(key, row.strike, side);
+    const board = emptyBoard(key, desk.commodity, desk.commodityName, desk.expiry, desk.lots, row);
     this.boards.update((list) => [...list, board]);
     this.syncWatch();
     this.loadBoardChart(board);
@@ -294,8 +335,8 @@ export class KotakPage implements OnInit, OnDestroy {
     if (contract) void this.loadBrokerLot(contract.token, contract.symbol);
   }
 
-  isOpen(strike: number): boolean {
-    return this.boards().some((board) => board.strike === strike);
+  isOpen(desk: CommodityDesk, strike: number): boolean {
+    return this.boards().some((board) => board.strike === strike && board.commodity === desk.commodity && board.expiry === desk.expiry);
   }
 
   setChart(board: StrikeBoard, chart: 'candle' | 'line'): void {
@@ -315,7 +356,7 @@ export class KotakPage implements OnInit, OnDestroy {
   }
 
   liveTrading(): boolean {
-    return this.auth.user()?.liveTrading === true && this.auth.user()?.allowKotak !== false;
+    return liveKotak(this.auth.user());
   }
 
   liveLocked(): boolean {
@@ -364,9 +405,7 @@ export class KotakPage implements OnInit, OnDestroy {
   }
 
   contractOf(board: StrikeBoard): GoldMiniContract | null {
-    const row = this.rows().find((item) => item.strike === board.strike);
-    if (!row) return null;
-    return board.side === 'CE' ? row.call : row.put;
+    return board.side === 'CE' ? board.call : board.put;
   }
 
   boardPrice(board: StrikeBoard): number | null {
@@ -385,13 +424,18 @@ export class KotakPage implements OnInit, OnDestroy {
     });
   }
 
-  async order(contract: GoldMiniContract | null, side: 'BUY' | 'SELL', event: Event): Promise<void> {
+  openFor(round: AlgoRound): string {
+    return tradeOpenFor(round, this.clock());
+  }
+
+  async order(board: StrikeBoard, side: 'BUY' | 'SELL', event: Event): Promise<void> {
     event.stopPropagation();
+    const contract = this.contractOf(board);
     if (this.liveLocked() || !contract || this.ordering()) return;
     this.ordering.set(`${contract.token}-${side}`);
     this.error.set(null);
     try {
-      await this.kotak.placeOrder(contract, side, this.lots());
+      await this.kotak.placeOrder(contract, side, board.lots);
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'The order could not be sent.');
     } finally {
@@ -418,9 +462,38 @@ export class KotakPage implements OnInit, OnDestroy {
     return `${Number(match[1])} ${month} ${match[3]}`;
   }
 
-  private applyExpiry(): void {
-    const expiry = this.expiry();
-    const selected = this.options.filter((option) => option.expiry === expiry);
+  private async loadDesk(code: string): Promise<void> {
+    const ticket = (this.deskTickets.get(code) ?? 0) + 1;
+    this.deskTickets.set(code, ticket);
+    this.patchDesk(code, { loading: true, error: null });
+    try {
+      const chain = await this.kotak.chain(code);
+      if (this.deskTickets.get(code) !== ticket) return;
+      const expiries = [...new Set(chain.options.map((option) => option.expiry))].sort((left, right) => expiryTime(left) - expiryTime(right));
+      const current = this.desks().find((desk) => desk.commodity === code);
+      const expiry = current?.expiry && expiries.includes(current.expiry) ? current.expiry : expiries[0] ?? '';
+      this.patchDesk(code, {
+        future: chain.future,
+        options: chain.options,
+        expiries,
+        expiry,
+        loading: false,
+        error: null
+      });
+      this.applyDeskExpiry(code);
+    } catch (error) {
+      if (this.deskTickets.get(code) !== ticket) return;
+      this.patchDesk(code, {
+        loading: false,
+        error: error instanceof Error ? error.message : 'The option chain could not be loaded.'
+      });
+    }
+  }
+
+  private applyDeskExpiry(code: string): void {
+    const desk = this.desks().find((item) => item.commodity === code);
+    if (!desk) return;
+    const selected = desk.options.filter((option) => option.expiry === desk.expiry);
     const byStrike = new Map<number, ChainRow>();
     for (const option of selected) {
       const row = byStrike.get(option.strike) ?? { strike: option.strike, call: null, put: null };
@@ -429,12 +502,17 @@ export class KotakPage implements OnInit, OnDestroy {
       byStrike.set(option.strike, row);
     }
     const rows = [...byStrike.values()].sort((left, right) => left.strike - right.strike);
-    this.rows.set(rows);
-    const openStrikes = new Set(rows.map((row) => row.strike));
-    if (this.boards().some((board) => !openStrikes.has(board.strike))) {
-      this.boards.update((list) => list.filter((board) => openStrikes.has(board.strike)));
-    }
+    this.patchDesk(code, { rows });
+    this.boards.update((list) => list.map((board) => {
+      if (board.commodity !== code || board.expiry !== desk.expiry) return board;
+      const row = rows.find((item) => item.strike === board.strike);
+      return row ? { ...board, call: row.call, put: row.put } : board;
+    }));
     this.syncWatch();
+  }
+
+  private patchDesk(code: string, change: Partial<CommodityDesk>): void {
+    this.desks.update((list) => list.map((desk) => desk.commodity === code ? { ...desk, ...change } : desk));
   }
 
   private loadBoardChart(board: StrikeBoard): void {
@@ -561,9 +639,11 @@ export class KotakPage implements OnInit, OnDestroy {
   }
 
   private syncWatch(): void {
-    const watched = this.rows().flatMap((row) => [row.call, row.put]).filter((contract): contract is GoldMiniContract => !!contract);
-    const future = this.future();
-    this.kotak.watch(future ? [future, ...watched] : watched);
+    const watched = this.desks().flatMap((desk) => [desk.future, ...desk.rows.flatMap((row) => [row.call, row.put])]).filter((contract): contract is GoldMiniContract => !!contract);
+    const held = this.boards().flatMap((board) => [board.call, board.put]).filter((contract): contract is GoldMiniContract => !!contract);
+    const unique = new Map<string, GoldMiniContract>();
+    for (const contract of [...watched, ...held]) unique.set(contract.token, contract);
+    this.kotak.watch([...unique.values()]);
   }
 
   private alignCommoditySelect(): void {
@@ -575,13 +655,17 @@ export class KotakPage implements OnInit, OnDestroy {
   }
 }
 
-function boardStateKey(expiry: string, strike: number, side: string): string {
-  return `kotak_strike_${expiry}_${strike}_${side}`;
+function boardKey(commodity: string, expiry: string, strike: number, side: string): string {
+  return `${commodity}-${expiry}-${strike}-${side}`;
 }
 
-function saveBoardState(expiry: string, board: StrikeBoard): void {
-  if (!expiry) return;
-  writeUserItem(currentUserId(), boardStateKey(expiry, board.strike, board.side), JSON.stringify({
+function boardStateKey(board: StrikeBoard): string {
+  return `kotak_strike_${board.commodity}_${board.expiry}_${board.strike}_${board.side}`;
+}
+
+function saveBoardState(board: StrikeBoard): void {
+  if (!board.expiry) return;
+  writeUserItem(currentUserId(), boardStateKey(board), JSON.stringify({
     trading: board.trading,
     plan: board.plan,
     rounds: board.rounds.slice(-30),
@@ -591,11 +675,34 @@ function saveBoardState(expiry: string, board: StrikeBoard): void {
   }));
 }
 
-function emptyBoard(key: string, strike: number, side: 'CE' | 'PE'): StrikeBoard {
+function emptyDesk(commodity: string, commodityName: string): CommodityDesk {
+  return {
+    commodity,
+    commodityName,
+    expiry: '',
+    expiries: [],
+    strikeFilter: '',
+    lots: 1,
+    future: null,
+    options: [],
+    rows: [],
+    loading: true,
+    error: null
+  };
+}
+
+function emptyBoard(key: string, commodity: string, commodityName: string, expiry: string, lots: number, row: ChainRow): StrikeBoard {
+  const side: 'CE' | 'PE' = row.call ? 'CE' : 'PE';
   return {
     key,
-    strike,
+    commodity,
+    commodityName,
+    expiry,
+    strike: row.strike,
     side,
+    call: row.call,
+    put: row.put,
+    lots,
     chart: 'candle',
     range: 'hour',
     trading: false,
@@ -606,7 +713,7 @@ function emptyBoard(key: string, strike: number, side: 'CE' | 'PE'): StrikeBoard
     rounds: [],
     view: { scenario: 'S1', note: 'Press Start trading to run this strike.', realized: 0 },
     filter: emptyFilter(),
-    filtersOpen: true,
+    filtersOpen: false,
     seenBuy: null,
     seenSell: null,
     seenProfit: 2.5,
@@ -647,10 +754,10 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
     const profit = roundMoney(soldAt - entry);
     const hold = [...rounds].reverse().findIndex((row) => row.status === 'Hold');
     if (hold < 0) {
-      rounds = [...rounds, { at, buyPrice: entry, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario }];
+      rounds = [...rounds, { at, closedAt: at, buyPrice: entry, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario }];
     } else {
       const index = rounds.length - 1 - hold;
-      rounds = rounds.map((row, rowIndex) => rowIndex === index ? { ...row, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario } : row);
+      rounds = rounds.map((row, rowIndex) => rowIndex === index ? { ...row, closedAt: at, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario } : row);
     }
   }
   return {
@@ -686,7 +793,7 @@ function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
   const rounds = [...board.rounds].reverse().map((row) => {
     if (!replaced && row.status === 'Hold') {
       replaced = true;
-      return { ...row, sellPrice: price, profit, status: 'Sold' as const, scenario: 'S6' };
+      return { ...row, closedAt: new Date().toISOString(), sellPrice: price, profit, status: 'Sold' as const, scenario: 'S6' };
     }
     return row;
   }).reverse();
@@ -694,7 +801,7 @@ function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
   return {
     ...board,
     plan: { open: null, lastSell: price, realized, scenario: 'S6' },
-    rounds: replaced ? rounds : [...rounds, { at: new Date().toISOString(), buyPrice: entry, sellPrice: price, profit, status: 'Sold', scenario: 'S6' }],
+    rounds: replaced ? rounds : [...rounds, { at: new Date().toISOString(), closedAt: new Date().toISOString(), buyPrice: entry, sellPrice: price, profit, status: 'Sold', scenario: 'S6' }],
     seenBuy: null,
     seenSell: null,
     seenStage: 'flat',

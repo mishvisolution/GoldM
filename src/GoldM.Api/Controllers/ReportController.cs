@@ -13,7 +13,7 @@ namespace GoldM.Api.Controllers;
 public class ReportController(GoldMDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<TradeReportResponse>> Get([FromQuery] DateTime from, [FromQuery] DateTime to, CancellationToken cancellationToken)
+    public async Task<ActionResult<TradeReportResponse>> Get([FromQuery] DateTime from, [FromQuery] DateTime to, [FromQuery] string? platform, CancellationToken cancellationToken)
     {
         if (!CurrentUser.TryGetId(User, out var userId))
         {
@@ -32,6 +32,12 @@ public class ReportController(GoldMDbContext db) : ControllerBase
             return BadRequest(new { message = "Choose a date range of one year or less." });
         }
 
+        var name = NormalizePlatform(platform);
+        if (!string.IsNullOrEmpty(name))
+        {
+            await LinkLots(userId, name, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
         var capture = await db.LotTrades
             .Where(trade => trade.UserId == userId && (
                 (trade.BoughtAt >= start && trade.BoughtAt < end) ||
@@ -39,13 +45,13 @@ public class ReportController(GoldMDbContext db) : ControllerBase
                 (trade.SoldAt == null && trade.BoughtAt < end)))
             .ToListAsync(cancellationToken);
         var market = await db.MarketLots
-            .Where(trade => trade.UserId == userId && (
+            .Where(trade => trade.UserId == userId && (name == "" || trade.Platform == name) && (
                 (trade.BoughtAt >= start && trade.BoughtAt < end) ||
                 (trade.SoldAt != null && trade.SoldAt >= start && trade.SoldAt < end) ||
                 (trade.SoldAt == null && trade.BoughtAt < end)))
             .ToListAsync(cancellationToken);
 
-        var goldmRows = capture.Select(trade => new GoldmReportRow(
+        var goldmRows = (name == "" ? capture.Select(trade => new GoldmReportRow(
                 $"capture-{trade.LotTradeId}",
                 "Capture",
                 trade.BoughtAt,
@@ -60,10 +66,13 @@ public class ReportController(GoldMDbContext db) : ControllerBase
                 string.IsNullOrWhiteSpace(trade.Status) ? (trade.SoldAt == null ? "Hold" : "Sold") : trade.Status,
                 trade.Scenario,
                 trade.Profit,
-                false))
+                false,
+                "",
+                "",
+                "")) : Enumerable.Empty<GoldmReportRow>())
             .Concat(market.Select(trade => new GoldmReportRow(
                 $"market-{trade.MarketLotId}",
-                "Market",
+                trade.Platform,
                 trade.BoughtAt,
                 trade.SoldAt,
                 trade.Symbol,
@@ -76,16 +85,19 @@ public class ReportController(GoldMDbContext db) : ControllerBase
                 trade.Status,
                 trade.Scenario,
                 trade.Profit,
-                trade.Live)))
+                trade.Live,
+                trade.Platform,
+                trade.BuyOrderId,
+                trade.SellOrderId)))
             .OrderByDescending(row => row.SoldAt ?? row.BoughtAt)
             .ToList();
 
         var orders = await db.AngelOrders
-            .Where(order => order.UserId == userId && order.OrderedAt >= start && order.OrderedAt < end)
+            .Where(order => order.UserId == userId && (name == "" || order.Platform == name) && order.OrderedAt >= start && order.OrderedAt < end)
             .OrderByDescending(order => order.OrderedAt)
             .ToListAsync(cancellationToken);
         var fills = await db.AngelFills
-            .Where(fill => fill.UserId == userId && fill.FilledAt < end)
+            .Where(fill => fill.UserId == userId && (name == "" || fill.Platform == name) && fill.FilledAt < end)
             .OrderBy(fill => fill.FilledAt)
             .ThenBy(fill => fill.AngelFillId)
             .ToListAsync(cancellationToken);
@@ -145,18 +157,32 @@ public class ReportController(GoldMDbContext db) : ControllerBase
         row.Profit = profit is null ? null : decimal.Round(profit.Value, 4);
         row.Status = status;
         row.Scenario = Trim(request.Scenario, 20) ?? "";
+        row.Platform = NormalizePlatform(request.Platform) is { Length: > 0 } name ? name : (string.IsNullOrWhiteSpace(row.Platform) ? "Angel" : row.Platform);
+        var buyOrder = Trim(request.BuyOrderId, 40);
+        var sellOrder = Trim(request.SellOrderId, 40);
+        if (buyOrder is not null) row.BuyOrderId = buyOrder;
+        if (sellOrder is not null) row.SellOrderId = sellOrder;
         if (request.Live || row.MarketLotId == 0) row.Live = request.Live;
         await db.SaveChangesAsync(cancellationToken);
         return Ok(ToLot(row));
     }
 
+    [HttpPut("book")]
+    public Task<IActionResult> SaveBook([FromQuery] string? platform, [FromBody] AngelBookSave request, CancellationToken cancellationToken) =>
+        SaveBrokerBook(platform, request, cancellationToken);
+
     [HttpPut("angel")]
-    public async Task<IActionResult> SaveAngel([FromBody] AngelBookSave request, CancellationToken cancellationToken)
+    public Task<IActionResult> SaveAngel([FromBody] AngelBookSave request, CancellationToken cancellationToken) =>
+        SaveBrokerBook("Angel", request, cancellationToken);
+
+    private async Task<IActionResult> SaveBrokerBook(string? platform, AngelBookSave request, CancellationToken cancellationToken)
     {
         if (!CurrentUser.TryGetId(User, out var userId))
         {
             return Unauthorized();
         }
+
+        var name = NormalizePlatform(platform) is { Length: > 0 } known ? known : "Angel";
 
         foreach (var item in request.Orders ?? [])
         {
@@ -168,10 +194,10 @@ public class ReportController(GoldMDbContext db) : ControllerBase
                 continue;
             }
 
-            var row = await db.AngelOrders.FirstOrDefaultAsync(order => order.UserId == userId && order.OrderId == orderId, cancellationToken);
+            var row = await db.AngelOrders.FirstOrDefaultAsync(order => order.UserId == userId && order.Platform == name && order.OrderId == orderId, cancellationToken);
             if (row is null)
             {
-                row = new AngelOrder { UserId = userId, OrderId = orderId };
+                row = new AngelOrder { UserId = userId, OrderId = orderId, Platform = name };
                 db.AngelOrders.Add(row);
             }
 
@@ -193,6 +219,7 @@ public class ReportController(GoldMDbContext db) : ControllerBase
             row.Expiry = Trim(item.Expiry, 40) ?? "";
             row.LotSize = item.LotSize is > 0 ? item.LotSize : null;
             row.Note = Trim(item.Note, 300) ?? "";
+            row.Platform = name;
         }
 
         foreach (var item in request.Fills ?? [])
@@ -207,11 +234,11 @@ public class ReportController(GoldMDbContext db) : ControllerBase
             }
 
             var row = await db.AngelFills.FirstOrDefaultAsync(
-                fill => fill.UserId == userId && fill.OrderId == orderId && fill.FillId == fillId,
+                fill => fill.UserId == userId && fill.Platform == name && fill.OrderId == orderId && fill.FillId == fillId,
                 cancellationToken);
             if (row is null)
             {
-                row = new AngelFill { UserId = userId, OrderId = orderId, FillId = fillId };
+                row = new AngelFill { UserId = userId, OrderId = orderId, FillId = fillId, Platform = name };
                 db.AngelFills.Add(row);
             }
 
@@ -220,8 +247,10 @@ public class ReportController(GoldMDbContext db) : ControllerBase
             row.FillPrice = decimal.Round(item.FillPrice, 4);
             row.FillSize = decimal.Round(item.FillSize, 4);
             row.FilledAt = ToUtc(item.FilledAt == default ? DateTime.UtcNow : item.FilledAt);
+            row.Platform = name;
         }
 
+        await LinkLots(userId, name, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Ok(new { saved = true });
     }
@@ -298,8 +327,53 @@ public class ReportController(GoldMDbContext db) : ControllerBase
     private static AngelOrderResponse ToOrder(AngelOrder order) =>
         new(order.OrderId, order.Symbol, order.Exchange, order.Side, order.OrderType, order.Product, order.Quantity, order.FilledQty, order.Price, order.AveragePrice, order.Status, order.OrderedAt, order.Strike, order.OptionType, order.Expiry, order.Note);
 
+    private async Task LinkLots(int userId, string platform, CancellationToken cancellationToken)
+    {
+        var lots = await db.MarketLots.Where(lot => lot.UserId == userId && lot.Platform == platform && lot.Live).ToListAsync(cancellationToken);
+        if (lots.Count == 0) return;
+        var orders = await db.AngelOrders.Where(order => order.UserId == userId && order.Platform == platform).ToListAsync(cancellationToken);
+        foreach (var lot in lots)
+        {
+            if (string.IsNullOrWhiteSpace(lot.BuyOrderId))
+            {
+                var buy = Closest(orders, lot.Symbol, lot.Token, "BUY", lot.BoughtAt);
+                if (buy is not null) lot.BuyOrderId = buy.OrderId;
+            }
+            if (lot.SoldAt is not null && string.IsNullOrWhiteSpace(lot.SellOrderId))
+            {
+                var sell = Closest(orders, lot.Symbol, lot.Token, "SELL", lot.SoldAt.Value);
+                if (sell is not null) lot.SellOrderId = sell.OrderId;
+            }
+        }
+    }
+
+    private static AngelOrder? Closest(List<AngelOrder> orders, string symbol, string token, string side, DateTime at)
+    {
+        AngelOrder? best = null;
+        var gap = TimeSpan.FromMinutes(5);
+        foreach (var order in orders)
+        {
+            if (!string.Equals(order.Side, side, StringComparison.OrdinalIgnoreCase)) continue;
+            var symbolHit = string.Equals(order.Symbol, symbol, StringComparison.OrdinalIgnoreCase);
+            var tokenHit = !string.IsNullOrWhiteSpace(token) && string.Equals(order.Token, token, StringComparison.OrdinalIgnoreCase);
+            if (!symbolHit && !tokenHit) continue;
+            var next = (order.OrderedAt - at).Duration();
+            if (next > gap) continue;
+            gap = next;
+            best = order;
+        }
+        return best;
+    }
+
+    private static string NormalizePlatform(string? platform)
+    {
+        if (string.Equals(platform, "Kotak", StringComparison.OrdinalIgnoreCase)) return "Kotak";
+        if (string.Equals(platform, "Angel", StringComparison.OrdinalIgnoreCase)) return "Angel";
+        return "";
+    }
+
     private static MarketLotResponse ToLot(MarketLot lot) =>
-        new(lot.MarketLotId, lot.ClientKey, lot.Symbol, lot.Token, lot.Expiry, lot.Strike, lot.Side, lot.Lots, lot.LotSize, lot.BoughtAt, lot.SoldAt, lot.BuyPrice, lot.SellPrice, lot.Profit, lot.Status, lot.Scenario, lot.Live);
+        new(lot.MarketLotId, lot.ClientKey, lot.Symbol, lot.Token, lot.Expiry, lot.Strike, lot.Side, lot.Lots, lot.LotSize, lot.BoughtAt, lot.SoldAt, lot.BuyPrice, lot.SellPrice, lot.Profit, lot.Status, lot.Scenario, lot.Live, lot.Platform, lot.BuyOrderId, lot.SellOrderId);
 
     private static DateTime ToUtc(DateTime value) => value.Kind switch
     {

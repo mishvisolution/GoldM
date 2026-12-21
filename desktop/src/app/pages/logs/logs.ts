@@ -4,7 +4,7 @@ import { ActivatedRoute } from '@angular/router';
 import { AngelService } from '../../core/angel.service';
 import { KotakService } from '../../core/kotak.service';
 import { errorMessage } from '../../core/api';
-import { AngelFillRow, AngelOrderRow, ReportSide } from '../../core/models';
+import { AngelFillRow, AngelOrderRow, GoldmReportRow, ReportSide } from '../../core/models';
 import { ReportService } from '../../core/report.service';
 
 @Component({
@@ -23,6 +23,8 @@ export class LogsPage implements OnInit {
   readonly angelNote = signal<string | null>(null);
   readonly fromDate = signal(shiftDay(-29));
   readonly toDate = signal(todayInput());
+  readonly goldmRows = signal<GoldmReportRow[]>([]);
+  readonly goldmTotals = signal<ReportSide>(emptySide());
   readonly angelOrders = signal<AngelOrderRow[]>([]);
   readonly angelFills = signal<AngelFillRow[]>([]);
   readonly angelTotals = signal<ReportSide>(emptySide());
@@ -85,6 +87,8 @@ export class LogsPage implements OnInit {
     this.angelNote.set(null);
     this.kotakNote.set(null);
     try {
+      await this.report.importLocalRounds().catch(() => undefined);
+      if (ticket !== this.reloadTicket) return;
       if (this.broker() === 'kotak') await this.loadKotak(range.from, range.to, ticket);
       else await this.loadAngel(range.from, range.to, ticket);
     } catch (error) {
@@ -96,48 +100,44 @@ export class LogsPage implements OnInit {
   }
 
   private async loadAngel(from: Date, to: Date, ticket: number): Promise<void> {
-    this.angelOrders.set([]);
-    this.angelFills.set([]);
-    this.angelTotals.set(emptySide());
-    if (!this.angel.connected()) {
-      this.angelNote.set('Connect to Angel One to load order history.');
-      return;
-    }
-    try {
-      const angel = await this.report.loadAngel(from, to);
-      if (ticket !== this.reloadTicket) return;
-      this.angelOrders.set(angel.orders);
-      this.angelFills.set(angel.fills);
-      this.angelTotals.set(angel.totals);
-      if (angel.orders.length === 0) {
-        this.angelNote.set(emptyBookNote(this.fromDate(), this.toDate()));
-      }
-    } catch (error) {
-      if (ticket !== this.reloadTicket) return;
-      this.angelNote.set(error instanceof Error ? error.message : 'Angel One order history could not be loaded.');
-    }
+    await this.loadBroker('Angel', from, to, ticket, this.angel.connected(), 'Angel One');
   }
 
   private async loadKotak(from: Date, to: Date, ticket: number): Promise<void> {
-    this.kotakOrders.set([]);
-    this.kotakFills.set([]);
-    this.kotakTotals.set(emptySide());
-    if (!this.kotak.connected()) {
-      this.kotakNote.set('Connect to Kotak Neo to load order history.');
-      return;
-    }
-    try {
-      const kotak = await this.report.loadKotak(from, to);
-      if (ticket !== this.reloadTicket) return;
-      this.kotakOrders.set(kotak.orders);
-      this.kotakFills.set(kotak.fills);
-      this.kotakTotals.set(kotak.totals);
-      if (kotak.orders.length === 0) {
-        this.kotakNote.set(emptyKotakNote(this.fromDate(), this.toDate()));
+    await this.loadBroker('Kotak', from, to, ticket, this.kotak.connected(), 'Kotak Neo');
+  }
+
+  private async loadBroker(platform: 'Angel' | 'Kotak', from: Date, to: Date, ticket: number, connected: boolean, label: string): Promise<void> {
+    const orders = platform === 'Kotak' ? this.kotakOrders : this.angelOrders;
+    const fills = platform === 'Kotak' ? this.kotakFills : this.angelFills;
+    const totals = platform === 'Kotak' ? this.kotakTotals : this.angelTotals;
+    const note = platform === 'Kotak' ? this.kotakNote : this.angelNote;
+    this.goldmRows.set([]);
+    this.goldmTotals.set(emptySide());
+    orders.set([]);
+    fills.set([]);
+    totals.set(emptySide());
+    let live: { totals: ReportSide; orders: AngelOrderRow[]; fills: AngelFillRow[] } | null = null;
+    if (connected) {
+      try {
+        live = platform === 'Kotak' ? await this.report.loadKotak(from, to) : await this.report.loadAngel(from, to);
+      } catch (error) {
+        if (ticket !== this.reloadTicket) return;
+        note.set(error instanceof Error ? error.message : `${label} order history could not be loaded.`);
       }
-    } catch (error) {
-      if (ticket !== this.reloadTicket) return;
-      this.kotakNote.set(error instanceof Error ? error.message : 'Kotak Neo order history could not be loaded.');
+    }
+    if (ticket !== this.reloadTicket) return;
+    const saved = await this.report.load(from, to, platform);
+    if (ticket !== this.reloadTicket) return;
+    this.goldmRows.set(saved.goldm.rows);
+    this.goldmTotals.set(saved.goldm.totals);
+    const bookOrders = saved.angel.orders.length > 0 ? saved.angel.orders : (live?.orders ?? []);
+    const bookFills = saved.angel.fills.length > 0 ? saved.angel.fills : (live?.fills ?? []);
+    orders.set(bookOrders);
+    fills.set(bookFills);
+    totals.set(saved.angel.orders.length > 0 ? saved.angel.totals : (live?.totals ?? saved.angel.totals));
+    if (bookOrders.length === 0) {
+      note.set(connected ? emptyBookNote(label, this.fromDate(), this.toDate()) : `Connect to ${label} to refresh today's order history. Trades taken in GoldM stay saved here.`);
     }
   }
 
@@ -162,20 +162,12 @@ function dayInput(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function emptyKotakNote(from: string, to: string): string {
+function emptyBookNote(label: string, from: string, to: string): string {
   const today = todayInput();
   if (from === to && from !== today) {
-    return `Kotak Neo returned no orders for ${showDay(from)}. The order book only includes the current trading day, and that earlier day is no longer in it.`;
+    return `${label} has no saved orders for ${showDay(from)}. The broker book only includes the current trading day, so an earlier day stays here only after it was loaded once.`;
   }
-  return 'Kotak Neo returned no orders for these dates. The order book only includes the current trading day.';
-}
-
-function emptyBookNote(from: string, to: string): string {
-  const today = todayInput();
-  if (from === to && from !== today) {
-    return `Angel One returned no orders for ${showDay(from)}. The order book only includes the current trading day, and that earlier day is no longer in it.`;
-  }
-  return 'Angel One returned no orders for these dates. The order book only includes the current trading day.';
+  return `${label} returned no orders for these dates. The broker book only includes the current trading day.`;
 }
 
 function showDay(value: string): string {

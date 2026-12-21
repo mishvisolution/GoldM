@@ -72,12 +72,13 @@ public class UsersController(GoldMDbContext db) : ControllerBase
             Role = role,
             IsActive = true,
             AllowMultipleDevices = role == "Admin" || request.AllowMultipleDevices,
-            LiveTrading = request.LiveTrading,
             AllowAngel = request.AllowAngel,
             AllowKotak = request.AllowKotak,
             ExpiresOn = expires,
             CreatedAt = DateTime.UtcNow
         };
+        ApplyLive(user, request.LiveAngel, request.LiveKotak, request.LiveTrading);
+
         var error = await AuthController.ApplyProfile(user, request.DisplayName, request.Email, request.Phone, pin, cancellationToken);
         if (error is not null)
         {
@@ -159,11 +160,6 @@ public class UsersController(GoldMDbContext db) : ControllerBase
             user.AllowMultipleDevices = allow;
         }
 
-        if (request.LiveTrading is bool liveTrading)
-        {
-            user.LiveTrading = liveTrading;
-        }
-
         var allowAngel = request.AllowAngel ?? user.AllowAngel;
         var allowKotak = request.AllowKotak ?? user.AllowKotak;
         if (!allowAngel && !allowKotak)
@@ -173,6 +169,7 @@ public class UsersController(GoldMDbContext db) : ControllerBase
 
         user.AllowAngel = allowAngel;
         user.AllowKotak = allowKotak;
+        ApplyLive(user, request.LiveAngel, request.LiveKotak, request.LiveTrading);
 
         await db.SaveChangesAsync(cancellationToken);
         return Ok(AuthController.ToResponse(user));
@@ -187,6 +184,39 @@ public class UsersController(GoldMDbContext db) : ControllerBase
 
         var actor = await db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.UserId == userId && user.IsActive, cancellationToken);
         return actor is not null && MachineId.IsAdmin(actor);
+    }
+
+    private static void ApplyLive(AppUser user, bool? liveAngel, bool? liveKotak, bool? liveTrading)
+    {
+        if (liveAngel is bool angel)
+        {
+            user.LiveAngel = angel;
+        }
+        else if (liveTrading is bool live)
+        {
+            user.LiveAngel = live;
+        }
+
+        if (liveKotak is bool kotak)
+        {
+            user.LiveKotak = kotak;
+        }
+        else if (liveTrading is bool live)
+        {
+            user.LiveKotak = live;
+        }
+
+        if (!user.AllowAngel)
+        {
+            user.LiveAngel = false;
+        }
+
+        if (!user.AllowKotak)
+        {
+            user.LiveKotak = false;
+        }
+
+        user.LiveTrading = user.LiveAngel || user.LiveKotak;
     }
 
     private static string NormalizeRole(string? role) =>

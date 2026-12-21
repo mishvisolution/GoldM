@@ -7,6 +7,8 @@ export interface UserProfile {
   role: string;
   allowMultipleDevices: boolean;
   liveTrading: boolean;
+  liveAngel: boolean;
+  liveKotak: boolean;
   allowAngel: boolean;
   allowKotak: boolean;
   boundMachineId: string | null;
@@ -125,6 +127,9 @@ export interface GoldmReportRow {
   scenario: string;
   profit: number | null;
   live: boolean;
+  platform?: string;
+  buyOrderId?: string;
+  sellOrderId?: string;
 }
 
 export interface AngelOrderRow {
@@ -181,6 +186,9 @@ export interface MarketLotSave {
   status: string;
   scenario: string;
   live: boolean;
+  platform?: string;
+  buyOrderId?: string;
+  sellOrderId?: string;
 }
 
 export interface RegionRect {
