@@ -269,6 +269,7 @@ export interface GoldmBridge {
   endDrag(): void;
   appVersion(): Promise<string>;
   installUpdate(): Promise<boolean>;
+  onUpdateProgress?(callback: (progress: { received: number; total: number; percent: number | null }) => void): () => void;
   machineId(): Promise<string>;
   closePrivateWindows(): Promise<boolean>;
 }

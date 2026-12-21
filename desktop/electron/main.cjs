@@ -913,7 +913,11 @@ function applicationVersion() {
 
 ipcMain.handle('app-version', () => applicationVersion());
 
-function downloadFile(fileUrl, dest, redirects = 0) {
+function sendUpdateProgress(sender, progress) {
+  if (sender && !sender.isDestroyed()) sender.send('update-progress', progress);
+}
+
+function downloadFile(fileUrl, dest, redirects = 0, onProgress) {
   return new Promise((resolve, reject) => {
     if (redirects > 4) {
       reject(new Error('The update download was redirected too many times.'));
@@ -932,7 +936,7 @@ function downloadFile(fileUrl, dest, redirects = 0) {
       if (status >= 300 && status < 400 && res.headers.location) {
         res.resume();
         const next = new URL(res.headers.location, parsed).toString();
-        downloadFile(next, dest, redirects + 1).then(resolve, reject);
+        downloadFile(next, dest, redirects + 1, onProgress).then(resolve, reject);
         return;
       }
       if (status !== 200) {
@@ -940,6 +944,21 @@ function downloadFile(fileUrl, dest, redirects = 0) {
         reject(new Error('The update could not be downloaded.'));
         return;
       }
+      const total = Number(res.headers['content-length']) || 0;
+      let received = 0;
+      let lastPercent = -1;
+      const report = () => {
+        if (!onProgress) return;
+        const percent = total > 0 ? Math.min(100, Math.floor((received / total) * 100)) : null;
+        if (percent != null && percent === lastPercent && percent !== 100) return;
+        lastPercent = percent ?? lastPercent;
+        onProgress({ received, total, percent });
+      };
+      report();
+      res.on('data', (chunk) => {
+        received += chunk.length;
+        report();
+      });
       const file = fs.createWriteStream(dest);
       res.pipe(file);
       file.on('finish', () => file.close((error) => error ? reject(error) : resolve()));
@@ -949,10 +968,12 @@ function downloadFile(fileUrl, dest, redirects = 0) {
   });
 }
 
-ipcMain.handle('install-update', async () => {
+ipcMain.handle('install-update', async (event) => {
   const base = desktopApiBase();
   const dest = path.join(app.getPath('temp'), 'GoldM-Setup.exe');
-  await downloadFile(`${base}/api/app/download`, dest);
+  sendUpdateProgress(event.sender, { received: 0, total: 0, percent: 0 });
+  await downloadFile(`${base}/api/app/download`, dest, 0, (progress) => sendUpdateProgress(event.sender, progress));
+  sendUpdateProgress(event.sender, { received: 0, total: 0, percent: 100 });
   const header = Buffer.alloc(2);
   const opened = fs.openSync(dest, 'r');
   try {

@@ -175,6 +175,9 @@ public static class DatabaseBootstrap
                 Profit3Percent DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Profit3 DEFAULT (2.5),
                 Loss3Percent DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Loss3 DEFAULT (2.5),
                 Minutes3 DECIMAL(9,4) NOT NULL CONSTRAINT DF_UserTrade_Minutes3 DEFAULT (0),
+                SellFirst INT NOT NULL CONSTRAINT DF_UserTrade_SellFirst DEFAULT (15),
+                SellLater INT NOT NULL CONSTRAINT DF_UserTrade_SellLater DEFAULT (30),
+                SellAfterLoss INT NOT NULL CONSTRAINT DF_UserTrade_SellAfterLoss DEFAULT (50),
                 CONSTRAINT FK_UserTradeSettings_Users FOREIGN KEY (UserId) REFERENCES dbo.Users(UserId)
             );
         END;
@@ -253,6 +256,13 @@ public static class DatabaseBootstrap
             );
             CREATE INDEX IX_AngelFills_User_FilledAt ON dbo.AngelFills(UserId, FilledAt DESC);
         END;
+
+        IF COL_LENGTH(N'dbo.UserTradeSettings', N'SellFirst') IS NULL
+            ALTER TABLE dbo.UserTradeSettings ADD SellFirst INT NOT NULL CONSTRAINT DF_UserTrade_SellFirst DEFAULT (15);
+        IF COL_LENGTH(N'dbo.UserTradeSettings', N'SellLater') IS NULL
+            ALTER TABLE dbo.UserTradeSettings ADD SellLater INT NOT NULL CONSTRAINT DF_UserTrade_SellLater DEFAULT (30);
+        IF COL_LENGTH(N'dbo.UserTradeSettings', N'SellAfterLoss') IS NULL
+            ALTER TABLE dbo.UserTradeSettings ADD SellAfterLoss INT NOT NULL CONSTRAINT DF_UserTrade_SellAfterLoss DEFAULT (50);
 
         IF COL_LENGTH(N'dbo.MarketLots', N'Platform') IS NULL
             ALTER TABLE dbo.MarketLots ADD Platform NVARCHAR(10) NOT NULL CONSTRAINT DF_MarketLots_Platform DEFAULT (N'Angel');

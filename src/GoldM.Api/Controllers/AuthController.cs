@@ -218,6 +218,9 @@ public class AuthController(
         row.Profit3Percent = request.Profit3Percent;
         row.Loss3Percent = request.Loss3Percent;
         row.Minutes3 = request.Minutes3;
+        row.SellFirst = request.SellFirst;
+        row.SellLater = request.SellLater;
+        row.SellAfterLoss = request.SellAfterLoss;
         await db.SaveChangesAsync(cancellationToken);
         return Ok(TradeSettingsResponse.From(row));
     }
@@ -235,7 +238,10 @@ public class AuthController(
             && Fits(request.Loss3Percent, 100)
             && Fits(request.Minutes, 10000)
             && Fits(request.Minutes2, 10000)
-            && Fits(request.Minutes3, 10000);
+            && Fits(request.Minutes3, 10000)
+            && request.SellFirst >= 2 && request.SellFirst <= 200
+            && request.SellLater >= 2 && request.SellLater <= 200
+            && request.SellAfterLoss >= 2 && request.SellAfterLoss <= 200;
     }
 
     private static bool Fits(decimal value, decimal max) => value >= 0 && value <= max;

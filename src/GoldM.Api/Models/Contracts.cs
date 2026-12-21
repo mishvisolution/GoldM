@@ -58,9 +58,12 @@ public record TradeSettingsResponse(
     decimal LotSize3,
     decimal Profit3Percent,
     decimal Loss3Percent,
-    decimal Minutes3)
+    decimal Minutes3,
+    int SellFirst,
+    int SellLater,
+    int SellAfterLoss)
 {
-    public static TradeSettingsResponse Empty { get; } = new(false, 1, 2.5m, 2.5m, 0, 1, 2.5m, 2.5m, 0, 1, 2.5m, 2.5m, 0);
+    public static TradeSettingsResponse Empty { get; } = new(false, 1, 2.5m, 2.5m, 0, 1, 2.5m, 2.5m, 0, 1, 2.5m, 2.5m, 0, 15, 30, 50);
 
     public static TradeSettingsResponse From(UserTradeSetting row) => new(
         true,
@@ -75,7 +78,10 @@ public record TradeSettingsResponse(
         row.LotSize3,
         row.Profit3Percent,
         row.Loss3Percent,
-        row.Minutes3);
+        row.Minutes3,
+        row.SellFirst,
+        row.SellLater,
+        row.SellAfterLoss);
 }
 
 public record SaveTradeSettingsRequest(
@@ -90,7 +96,10 @@ public record SaveTradeSettingsRequest(
     decimal LotSize3,
     decimal Profit3Percent,
     decimal Loss3Percent,
-    decimal Minutes3);
+    decimal Minutes3,
+    int SellFirst = 15,
+    int SellLater = 30,
+    int SellAfterLoss = 50);
 
 public record CreateUserRequest(
     string? DisplayName,

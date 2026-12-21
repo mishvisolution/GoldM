@@ -54,6 +54,11 @@ contextBridge.exposeInMainWorld('goldm', {
   endDrag: () => ipcRenderer.send('window-drag-end'),
   appVersion: () => ipcRenderer.invoke('app-version'),
   installUpdate: () => ipcRenderer.invoke('install-update'),
+  onUpdateProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on('update-progress', listener);
+    return () => ipcRenderer.removeListener('update-progress', listener);
+  },
   machineId: () => ipcRenderer.invoke('machine-id'),
   closePrivateWindows: () => ipcRenderer.invoke('close-private-windows')
 });

@@ -10,7 +10,16 @@ export class AppUpdate {
   readonly current = signal('');
   readonly available = signal<string | null>(null);
   readonly updating = signal(false);
+  readonly percent = signal(0);
   readonly error = signal<string | null>(null);
+
+  constructor() {
+    window.goldm?.onUpdateProgress?.((progress) => {
+      if (typeof progress.percent === 'number' && Number.isFinite(progress.percent)) {
+        this.percent.set(Math.max(0, Math.min(100, Math.round(progress.percent))));
+      }
+    });
+  }
 
   async check(): Promise<void> {
     if (!window.goldm?.appVersion) return;
@@ -34,11 +43,13 @@ export class AppUpdate {
     const confirmed = window.confirm(`Update GoldM from ${current} to ${next}? GoldM will download the installer, close, and open the setup window.`);
     if (!confirmed) return;
     this.updating.set(true);
+    this.percent.set(0);
     this.error.set(null);
     try {
       await window.goldm.installUpdate();
     } catch (error) {
       this.updating.set(false);
+      this.percent.set(0);
       this.error.set(error instanceof Error ? error.message : 'The update could not be downloaded.');
     }
   }

@@ -1077,7 +1077,14 @@ tr.is-picked { outline: 1px solid #93c5fd; }
   grid-template-columns: auto 1fr;
   margin-top: 0.95rem;
 }
-.login-update button { grid-column: 1 / -1; width: 100%; height: 42px; }
+.login-update button {
+  position: relative; overflow: hidden; grid-column: 1 / -1; width: 100%; height: 42px;
+}
+.login-update button .update-progress {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+  background: rgba(18, 40, 60, 0.16); pointer-events: none;
+}
+.login-update button span:last-child { position: relative; }
 .dash-hero {
   display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem;
   margin-bottom: 1rem; padding: 1.4rem 1.5rem; border-radius: 1rem; color: #fff;

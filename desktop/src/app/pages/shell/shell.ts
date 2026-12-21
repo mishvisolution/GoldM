@@ -351,6 +351,18 @@ export class ShellPage implements OnInit, OnDestroy {
     this.trade.setMinutes3(numberFrom(event));
   }
 
+  setSellFirst(event: Event): void {
+    this.trade.setSellFirst(numberFrom(event));
+  }
+
+  setSellLater(event: Event): void {
+    this.trade.setSellLater(numberFrom(event));
+  }
+
+  setSellAfterLoss(event: Event): void {
+    this.trade.setSellAfterLoss(numberFrom(event));
+  }
+
   openCapture(event: Event): void {
     event.preventDefault();
     if (this.captureActive()) return;

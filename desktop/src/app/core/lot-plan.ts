@@ -63,16 +63,59 @@ export const SELL_WINDOW = 15;
 export const SELL_KEEP = 30;
 export const SELL_LONG = 50;
 export const SELL_STORE = 50;
+export const SELL_MIN = 2;
+export const SELL_MAX = 200;
+
+export interface SellWindows {
+  first: number;
+  later: number;
+  afterLoss: number;
+}
+
+export const DEFAULT_SELL_WINDOWS: SellWindows = {
+  first: SELL_WINDOW,
+  later: SELL_KEEP,
+  afterLoss: SELL_LONG
+};
+
+let activeSellWindows: SellWindows = { ...DEFAULT_SELL_WINDOWS };
+
+export function cleanSellCount(value: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(SELL_MAX, Math.max(SELL_MIN, Math.round(value)));
+}
+
+export function cleanSellWindows(windows?: Partial<SellWindows> | null): SellWindows {
+  return {
+    first: cleanSellCount(Number(windows?.first), SELL_WINDOW),
+    later: cleanSellCount(Number(windows?.later), SELL_KEEP),
+    afterLoss: cleanSellCount(Number(windows?.afterLoss), SELL_LONG)
+  };
+}
+
+export function sellStoreOf(windows: SellWindows = activeSellWindows): number {
+  const clean = cleanSellWindows(windows);
+  return Math.max(clean.first, clean.later, clean.afterLoss);
+}
+
+export function useSellWindows(windows: SellWindows): SellWindows {
+  activeSellWindows = cleanSellWindows(windows);
+  return activeSellWindows;
+}
+
+export function currentSellWindows(): SellWindows {
+  return { ...activeSellWindows };
+}
 
 export const LOT_SCENARIOS: LotScenario[] = [
   { code: 'S1', title: 'First sell price', detail: 'The first Sell price is saved. No buy, because there is no earlier Sell price.' },
   { code: 'S2', title: 'Sell not rising', detail: 'Sell price is unchanged or lower than the last Sell price. The market is not starting up, so no buy.' },
-  { code: 'S3', title: 'Buy on rising sell', detail: 'Buy when the Sell price is higher than the last Sell price. The first buy checks the 15 Sell prices saved before it. Each later buy checks the 30 Sell prices saved before it. After 2 losing trades in a row, the next buy checks 50 Sell prices. A profitable trade puts the later buy back to 30. Those prices must be getting up and still at their high.' },
+  { code: 'S3', title: 'Buy on rising sell', detail: 'Buy when the Sell price is higher than the last Sell price. The first buy, later buys, and buys after 2 losses in a row use the Sell counts in Trade settings. Those prices must be getting up and still at their high.' },
   { code: 'S4', title: 'Hold inside the gap', detail: 'A lot is open. Hold while the profit is under the profit gap and the loss is under the loss gap.' },
   { code: 'S5', title: 'Sell at the loss gap', detail: 'A lot is open and the loss from the Buy price reaches the loss gap. Sell the lot.' },
   { code: 'S6', title: 'Book a profit', detail: 'A lot is open and the profit from the Buy price reaches the profit gap. Sell the lot and book the profit.' },
   { code: 'S7', title: 'No lot size', detail: 'Sell price is rising, but lot size is empty. No buy.' },
-  { code: 'S8', title: 'Sell window not rising', detail: 'The first buy waits for 15 Sell prices. Each later buy waits for 30 Sell prices, or 50 Sell prices after 2 losing trades in a row. No buy if those prices are falling, flat, or holding below their high.' },
+  { code: 'S8', title: 'Sell window not rising', detail: 'The first buy, later buys, and buys after 2 losses in a row wait for the Sell counts in Trade settings. No buy if those prices are falling, flat, or holding below their high.' },
   { code: 'S0', title: 'No usable quote', detail: 'Buy or Sell is missing, or Buy is not above Sell.' }
 ];
 
@@ -80,34 +123,36 @@ export function emptyPlan(): LotPlan {
   return { open: null, lastSell: null, realized: 0, scenario: 'S1', sellHistory: [], buys: 0, losses: 0, wide: false };
 }
 
-export function normalizePlan(plan: LotPlan): LotPlan {
+export function normalizePlan(plan: LotPlan, store = sellStoreOf()): LotPlan {
   return {
     open: plan.open ?? null,
     lastSell: plan.lastSell ?? null,
     realized: plan.realized ?? 0,
     scenario: plan.scenario || 'S1',
-    sellHistory: sellWindow(plan),
+    sellHistory: sellWindow(plan, store),
     buys: buyCount(plan),
     losses: lossCount(plan),
     wide: plan.wide === true || lossCount(plan) >= 2
   };
 }
 
-export function logSell(plan: LotPlan, sell: number | null | undefined): LotPlan {
-  const current = normalizePlan(plan);
+export function logSell(plan: LotPlan, sell: number | null | undefined, store = sellStoreOf()): LotPlan {
+  const current = normalizePlan(plan, store);
   if (!(typeof sell === 'number' && Number.isFinite(sell) && sell > 0)) return current;
-  return { ...current, sellHistory: rememberSell(current.sellHistory, sell) };
+  return { ...current, sellHistory: rememberSell(current.sellHistory, sell, store) };
 }
 
-export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number, profitPercent = 2.5, lossPercent = 2.5, exitNow = false): LotDecision {
-  const current = normalizePlan(plan);
+export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number, profitPercent = 2.5, lossPercent = 2.5, exitNow = false, windows: SellWindows = activeSellWindows): LotDecision {
+  const clean = cleanSellWindows(windows);
+  const store = sellStoreOf(clean);
+  const current = normalizePlan(plan, store);
   if (!(buy > 0) || !(sell > 0) || !(buy > sell)) {
-    const history = sell > 0 ? rememberSell(current.sellHistory, sell) : current.sellHistory;
+    const history = sell > 0 ? rememberSell(current.sellHistory, sell, store) : current.sellHistory;
     return result(current, 'hold', 0, 0, null, 'S0', 'Waiting for a normal Buy and Sell quote.', current.lastSell, current.realized, current.open, history);
   }
 
-  const prior = sellWindow(current);
-  const history = rememberSell(prior, sell);
+  const prior = sellWindow(current, store);
+  const history = rememberSell(prior, sell, store);
   const previous = current.lastSell;
 
   if (current.open && exitNow) {
@@ -186,9 +231,9 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
   }
 
   if (previous == null) {
-    return result(current, 'hold', sell, 0, null, 'S1', `First Sell price ${round(sell)} saved. Waiting for 15 Sell prices.`, sell, current.realized, null, history);
+    return result(current, 'hold', sell, 0, null, 'S1', `First Sell price ${round(sell)} saved. Waiting for ${clean.first} Sell prices.`, sell, current.realized, null, history);
   }
-  const need = sellNeed(current);
+  const need = sellNeed(current, clean);
   if (prior.length < need) {
     return result(
       current,
@@ -204,7 +249,7 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
       history
     );
   }
-  const short = prior.slice(-SELL_WINDOW);
+  const short = prior.slice(-clean.first);
   const window = prior.slice(-need);
   if (sell > previous && !marketUp(window, need)) {
     return result(
@@ -270,13 +315,15 @@ function lossCount(plan: LotPlan): number {
   return 0;
 }
 
-export function sellNeed(plan: LotPlan): number {
-  if ((plan.buys ?? 0) < 1) return SELL_WINDOW;
-  return plan.wide || (plan.losses ?? 0) >= 2 ? SELL_LONG : SELL_KEEP;
+export function sellNeed(plan: LotPlan, windows: SellWindows = activeSellWindows): number {
+  const clean = cleanSellWindows(windows);
+  if ((plan.buys ?? 0) < 1) return clean.first;
+  return plan.wide || (plan.losses ?? 0) >= 2 ? clean.afterLoss : clean.later;
 }
 
-export function sellKeepSize(plan: LotPlan): number {
-  return plan.wide || (plan.losses ?? 0) >= 2 ? SELL_LONG : SELL_KEEP;
+export function sellKeepSize(plan: LotPlan, windows: SellWindows = activeSellWindows): number {
+  const clean = cleanSellWindows(windows);
+  return plan.wide || (plan.losses ?? 0) >= 2 ? clean.afterLoss : clean.later;
 }
 
 export function afterTrade(plan: LotPlan, profit: number): { losses: number; wide: boolean } {
@@ -290,26 +337,27 @@ export function afterTrade(plan: LotPlan, profit: number): { losses: number; wid
   return { losses: 0, wide };
 }
 
-function sellWindow(plan: LotPlan): number[] {
+function sellWindow(plan: LotPlan, store = sellStoreOf()): number[] {
   const prices = Array.isArray(plan.sellHistory)
     ? plan.sellHistory.filter((price) => typeof price === 'number' && Number.isFinite(price) && price > 0)
     : [];
-  return fifoSellPrices(prices);
+  return fifoSellPrices(prices, undefined, store);
 }
 
-export function fifoSellPrices(history: number[], sell?: number): number[] {
+export function fifoSellPrices(history: number[], sell?: number, store = sellStoreOf()): number[] {
   const next = history.filter((price) => typeof price === 'number' && Number.isFinite(price) && price > 0);
   if (typeof sell === 'number' && Number.isFinite(sell) && sell > 0 && next.at(-1) !== sell) next.push(sell);
-  while (next.length > SELL_STORE) next.shift();
-  return next.slice(-SELL_STORE);
+  const keep = Math.max(SELL_MIN, store);
+  while (next.length > keep) next.shift();
+  return next.slice(-keep);
 }
 
-export function sellTail(history: number[], window = SELL_WINDOW): number[] {
-  return fifoSellPrices(history).slice(-window);
+export function sellTail(history: number[], window = SELL_WINDOW, store = sellStoreOf()): number[] {
+  return fifoSellPrices(history, undefined, store).slice(-window);
 }
 
-function rememberSell(history: number[], sell: number): number[] {
-  return fifoSellPrices(history, sell);
+function rememberSell(history: number[], sell: number, store = sellStoreOf()): number[] {
+  return fifoSellPrices(history, sell, store);
 }
 
 export function marketFalling(history: number[], window = SELL_WINDOW): boolean {

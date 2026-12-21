@@ -7,7 +7,7 @@ import { AuthService } from '../../core/auth.service';
 import { DeskLock } from '../../core/desk-lock';
 import { RunningStrikes } from '../../core/running-strikes';
 import { currentUserId, readUserItem, writeUserItem } from '../../core/user-store';
-import { afterTrade, decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, normalizePlan, SELL_WINDOW, sellKeepSize, sellTail, TradeWindow } from '../../core/lot-plan';
+import { afterTrade, decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, normalizePlan, SellWindows, sellKeepSize, sellStoreOf, sellTail, TradeWindow } from '../../core/lot-plan';
 import { MarketService } from '../../core/market.service';
 import { ReportService } from '../../core/report.service';
 import { Commodity, GoldMiniContract } from '../../core/models';
@@ -428,36 +428,37 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   sellSlots(board: StrikeBoard): Array<number | null> {
-    const prices = sellTail(board.plan.sellHistory ?? [], SELL_WINDOW);
-    const empty = Math.max(0, SELL_WINDOW - prices.length);
+    const first = this.trade.sellFirst();
+    const prices = sellTail(board.plan.sellHistory ?? [], first, this.trade.sellStore());
+    const empty = Math.max(0, first - prices.length);
     return [...Array.from({ length: empty }, () => null), ...prices];
   }
 
   sellKeepSize(board: StrikeBoard): number {
-    return sellKeepSize(board.plan);
+    return sellKeepSize(board.plan, this.trade.sellWindows());
   }
 
   sellKeepSlots(board: StrikeBoard): Array<number | null> {
-    const size = sellKeepSize(board.plan);
-    const prices = fifoSellPrices(board.plan.sellHistory ?? []).slice(-size);
+    const size = sellKeepSize(board.plan, this.trade.sellWindows());
+    const prices = fifoSellPrices(board.plan.sellHistory ?? [], undefined, this.trade.sellStore()).slice(-size);
     const empty = Math.max(0, size - prices.length);
     return [...Array.from({ length: empty }, () => null), ...prices];
   }
 
   sellFalling(board: StrikeBoard): boolean {
-    return marketFalling(sellTail(board.plan.sellHistory ?? [], SELL_WINDOW));
+    return marketFalling(sellTail(board.plan.sellHistory ?? [], this.trade.sellFirst(), this.trade.sellStore()));
   }
 
   sellRising(board: StrikeBoard): boolean {
-    return marketUp(sellTail(board.plan.sellHistory ?? [], SELL_WINDOW));
+    return marketUp(sellTail(board.plan.sellHistory ?? [], this.trade.sellFirst(), this.trade.sellStore()));
   }
 
   sellKeepFalling(board: StrikeBoard): boolean {
-    return marketFalling(fifoSellPrices(board.plan.sellHistory ?? []), sellKeepSize(board.plan));
+    return marketFalling(fifoSellPrices(board.plan.sellHistory ?? [], undefined, this.trade.sellStore()), sellKeepSize(board.plan, this.trade.sellWindows()));
   }
 
   sellKeepRising(board: StrikeBoard): boolean {
-    return marketUp(fifoSellPrices(board.plan.sellHistory ?? []), sellKeepSize(board.plan));
+    return marketUp(fifoSellPrices(board.plan.sellHistory ?? [], undefined, this.trade.sellStore()), sellKeepSize(board.plan, this.trade.sellWindows()));
   }
 
   buySellOf(board: StrikeBoard): number | null {
@@ -788,13 +789,13 @@ export class AngelPage implements OnInit, OnDestroy {
       const buy = contract ? books[contract.token]?.buy ?? null : null;
       const sell = contract ? books[contract.token]?.sell ?? null : null;
       if (this.sending.has(board.key)) {
-        const plan = logSell(board.plan, sell);
+        const plan = logSell(board.plan, sell, this.trade.sellStore());
         if (sameSells(plan.sellHistory, board.plan.sellHistory)) return board;
         changed = true;
         return { ...board, plan };
       }
       if (buy == null || sell == null) {
-        const plan = logSell(board.plan, sell);
+        const plan = logSell(board.plan, sell, this.trade.sellStore());
         if (board.view.scenario === 'S0' && sameSells(plan.sellHistory, board.plan.sellHistory)) return board;
         changed = true;
         return { ...board, plan, view: { scenario: 'S0', note: 'S0. Waiting for a normal Buy and Sell quote.', realized: board.plan.realized } };
@@ -803,7 +804,7 @@ export class AngelPage implements OnInit, OnDestroy {
       const active = step === 'filter2' ? windows[1] : step === 'filter3' ? windows[2] : windows[0];
       if (buy === board.seenBuy && sell === board.seenSell && active.profit === board.seenProfit && active.loss === board.seenLoss && step === board.seenStage) return board;
       const lots = live ? Math.max(0, Math.round(this.strikeValue(board, 'lotSize'))) : 1;
-      const decision = decideLot(board.plan, buy, sell, lots, active.profit, active.loss, step === 'exit');
+      const decision = decideLot(board.plan, buy, sell, lots, active.profit, active.loss, step === 'exit', this.trade.sellWindows());
       if (live && (decision.action === 'buy' || decision.action === 'sell')) {
         if (!contract) {
           changed = true;
@@ -814,7 +815,7 @@ export class AngelPage implements OnInit, OnDestroy {
         void this.angel.sendOrder(contract, decision.action === 'buy' ? 'BUY' : 'SELL', decision.lots)
           .then((filled) => {
             this.boards.update((list) => list.map((item) =>
-              item.key === board.key ? stepBoard(item, buy, sell, active.profit, active.loss, lots, filled, step === 'exit', step) : item
+              item.key === board.key ? stepBoard(item, buy, sell, active.profit, active.loss, lots, filled, step === 'exit', step, this.trade.sellWindows()) : item
             ));
           })
           .catch((error) => {
@@ -832,7 +833,7 @@ export class AngelPage implements OnInit, OnDestroy {
         return board;
       }
       changed = true;
-      return stepBoard(board, buy, sell, active.profit, active.loss, lots, null, step === 'exit', step);
+      return stepBoard(board, buy, sell, active.profit, active.loss, lots, null, step === 'exit', step, this.trade.sellWindows());
     });
     if (changed) this.boards.set(next);
   }
@@ -918,7 +919,7 @@ function readBoardState(expiry: string, strike: number, side: string): (Pick<Str
     if (!value.plan || !value.view || !Array.isArray(value.rounds)) return null;
     return {
       trading: value.trading === true,
-      plan: normalizePlan(value.plan),
+      plan: normalizePlan(value.plan, sellStoreOf()),
       rounds: value.rounds.filter((round) => round && (round.status === 'Hold' || round.status === 'Sold')),
       view: value.view,
       seenBuy: typeof value.seenBuy === 'number' ? value.seenBuy : null,
@@ -1017,8 +1018,8 @@ function filterNumber(value: number | null, fallback: number, key: FilterKey): n
   return Math.min(100000, value);
 }
 
-function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1, angelSell: number | null = null, exitNow = false, step: FilterStep | 'flat' = 'flat'): StrikeBoard {
-  const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent, exitNow);
+function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1, angelSell: number | null = null, exitNow = false, step: FilterStep | 'flat' = 'flat', windows?: SellWindows): StrikeBoard {
+  const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent, exitNow, windows);
   const entry = board.plan.open?.price ?? null;
   const soldAt = decision.action === 'sell' && angelSell != null && angelSell > 0 ? angelSell : decision.price;
   if (decision.action === 'sell' && angelSell != null && angelSell > 0) {

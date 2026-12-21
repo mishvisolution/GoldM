@@ -127,4 +127,7 @@ export interface TradeSettingsBody {
   profit3Percent: number;
   loss3Percent: number;
   minutes3: number;
+  sellFirst?: number;
+  sellLater?: number;
+  sellAfterLoss?: number;
 }

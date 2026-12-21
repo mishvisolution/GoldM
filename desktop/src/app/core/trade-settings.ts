@@ -1,5 +1,6 @@
 import { effect, inject, Injectable, computed, signal } from '@angular/core';
 import { AuthService, TradeSettingsBody } from './auth.service';
+import { cleanSellCount, SELL_KEEP, SELL_LONG, SELL_WINDOW, sellStoreOf, useSellWindows } from './lot-plan';
 import { SessionStore } from './session.store';
 import { readUserItem, writeUserItem } from './user-store';
 
@@ -21,6 +22,9 @@ interface StoredTradeSettings {
   profit3Percent: number;
   loss3Percent: number;
   minutes3: number;
+  sellFirst: number;
+  sellLater: number;
+  sellAfterLoss: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -39,6 +43,9 @@ export class TradeSettings {
   readonly profit3Percent = signal(2.5);
   readonly loss3Percent = signal(2.5);
   readonly minutes3 = signal(0);
+  readonly sellFirst = signal(SELL_WINDOW);
+  readonly sellLater = signal(SELL_KEEP);
+  readonly sellAfterLoss = signal(SELL_LONG);
   readonly marginRequired = signal(0);
   readonly maxLot = computed(() => lotFromMargin(this.availableBalance(), this.marginRequired(), this.minLot()));
   private owner: number | null = null;
@@ -67,8 +74,12 @@ export class TradeSettings {
       this.profit3Percent.set(2.5);
       this.loss3Percent.set(2.5);
       this.minutes3.set(0);
+      this.sellFirst.set(SELL_WINDOW);
+      this.sellLater.set(SELL_KEEP);
+      this.sellAfterLoss.set(SELL_LONG);
       this.marginRequired.set(0);
       this.applyStored(readStored(id));
+      this.syncSellWindows();
       this.hydrating = false;
       if (id != null) void this.loadAccount();
     });
@@ -76,6 +87,7 @@ export class TradeSettings {
       if (event.key !== `goldm_u_${this.owner ?? 0}_${STORAGE_NAME}`) return;
       this.hydrating = true;
       this.applyStored(readStored(this.owner));
+      this.syncSellWindows();
       this.hydrating = false;
     });
   }
@@ -150,10 +162,37 @@ export class TradeSettings {
     this.persist();
   }
 
+  setSellFirst(value: number): void {
+    this.sellFirst.set(cleanSellCount(value, SELL_WINDOW));
+    this.syncSellWindows();
+    this.persist();
+  }
+
+  setSellLater(value: number): void {
+    this.sellLater.set(cleanSellCount(value, SELL_KEEP));
+    this.syncSellWindows();
+    this.persist();
+  }
+
+  setSellAfterLoss(value: number): void {
+    this.sellAfterLoss.set(cleanSellCount(value, SELL_LONG));
+    this.syncSellWindows();
+    this.persist();
+  }
+
+  sellWindows(): { first: number; later: number; afterLoss: number } {
+    return { first: this.sellFirst(), later: this.sellLater(), afterLoss: this.sellAfterLoss() };
+  }
+
+  sellStore(): number {
+    return sellStoreOf(this.sellWindows());
+  }
+
   async saveForUser(): Promise<void> {
     const saved = await this.auth.saveTradeSettings({ saved: true, ...this.snapshot() });
     this.hydrating = true;
-    this.applyAccount(saved);
+      this.applyAccount(saved);
+    this.syncSellWindows();
     this.hydrating = false;
     this.persist();
   }
@@ -166,6 +205,7 @@ export class TradeSettings {
       if (ticket !== this.loadTicket || owner !== this.owner || !row.saved) return;
       this.hydrating = true;
       this.applyAccount(row);
+      this.syncSellWindows();
       this.hydrating = false;
       this.persist();
     } catch {
@@ -186,7 +226,10 @@ export class TradeSettings {
       lotSize3: this.lotSize3(),
       profit3Percent: this.profit3Percent(),
       loss3Percent: this.loss3Percent(),
-      minutes3: this.minutes3()
+      minutes3: this.minutes3(),
+      sellFirst: this.sellFirst(),
+      sellLater: this.sellLater(),
+      sellAfterLoss: this.sellAfterLoss()
     };
   }
 
@@ -203,6 +246,13 @@ export class TradeSettings {
     this.profit3Percent.set(row.profit3Percent == null ? 2.5 : percent(Number(row.profit3Percent)));
     this.loss3Percent.set(row.loss3Percent == null ? 2.5 : percent(Number(row.loss3Percent)));
     this.minutes3.set(clean(Number(row.minutes3)));
+    if (row.sellFirst != null) this.sellFirst.set(cleanSellCount(Number(row.sellFirst), SELL_WINDOW));
+    if (row.sellLater != null) this.sellLater.set(cleanSellCount(Number(row.sellLater), SELL_KEEP));
+    if (row.sellAfterLoss != null) this.sellAfterLoss.set(cleanSellCount(Number(row.sellAfterLoss), SELL_LONG));
+  }
+
+  private syncSellWindows(): void {
+    useSellWindows(this.sellWindows());
   }
 
   setMarginRequired(value: number): void {
@@ -227,6 +277,9 @@ export class TradeSettings {
     this.profit3Percent.set(stored.profit3Percent);
     this.loss3Percent.set(stored.loss3Percent);
     this.minutes3.set(stored.minutes3);
+    this.sellFirst.set(stored.sellFirst);
+    this.sellLater.set(stored.sellLater);
+    this.sellAfterLoss.set(stored.sellAfterLoss);
   }
 
   private persist(): void {
@@ -245,7 +298,10 @@ export class TradeSettings {
       lotSize3: this.lotSize3(),
       profit3Percent: this.profit3Percent(),
       loss3Percent: this.loss3Percent(),
-      minutes3: this.minutes3()
+      minutes3: this.minutes3(),
+      sellFirst: this.sellFirst(),
+      sellLater: this.sellLater(),
+      sellAfterLoss: this.sellAfterLoss()
     };
     if (this.hydrating) return;
     writeUserItem(this.owner, STORAGE_NAME, JSON.stringify(payload));
@@ -290,7 +346,10 @@ function readStored(userId: number | null): StoredTradeSettings | null {
       lotSize3: parsed.lotSize3 == null ? 1 : clean(Number(parsed.lotSize3)),
       profit3Percent: parsed.profit3Percent == null ? 2.5 : percent(Number(parsed.profit3Percent)),
       loss3Percent: parsed.loss3Percent == null ? 2.5 : percent(Number(parsed.loss3Percent)),
-      minutes3: parsed.minutes3 == null ? 0 : clean(Number(parsed.minutes3))
+      minutes3: parsed.minutes3 == null ? 0 : clean(Number(parsed.minutes3)),
+      sellFirst: parsed.sellFirst == null ? SELL_WINDOW : cleanSellCount(Number(parsed.sellFirst), SELL_WINDOW),
+      sellLater: parsed.sellLater == null ? SELL_KEEP : cleanSellCount(Number(parsed.sellLater), SELL_KEEP),
+      sellAfterLoss: parsed.sellAfterLoss == null ? SELL_LONG : cleanSellCount(Number(parsed.sellAfterLoss), SELL_LONG)
     };
   } catch {
     return null;

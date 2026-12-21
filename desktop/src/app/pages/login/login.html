@@ -76,7 +76,10 @@
             </div>
             @if (updates.error()) { <p class="form-error">{{ updates.error() }}</p> }
           </div>
-          <button type="button" [disabled]="updates.updating()" (click)="updates.install()">{{ updates.updating() ? 'Downloading…' : 'Update now' }}</button>
+          <button type="button" [disabled]="updates.updating()" (click)="updates.install()">
+            <span class="update-progress" [style.width.%]="updates.updating() ? updates.percent() : 0"></span>
+            <span>{{ updates.updating() ? 'Downloading ' + updates.percent() + '%' : 'Update now' }}</span>
+          </button>
         </section>
       }
 

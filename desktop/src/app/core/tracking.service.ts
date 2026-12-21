@@ -395,7 +395,7 @@ export class TrackingService {
     const buy = this.buyPrice();
     const sell = this.sellPrice();
     if (buy == null || sell == null) return;
-    const decision = decideLot(this.plan, buy, sell, 1, this.trade.profitPercent(), this.trade.lossPercent());
+    const decision = decideLot(this.plan, buy, sell, 1, this.trade.profitPercent(), this.trade.lossPercent(), false, this.trade.sellWindows());
     const scenarioChanged = decision.scenario !== this.plan.scenario;
     const entry = this.plan.open?.price ?? null;
     this.plan = decision.plan;

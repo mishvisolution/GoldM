@@ -55,6 +55,9 @@ public class GoldMDbContext(DbContextOptions<GoldMDbContext> options) : DbContex
             entity.Property(x => x.Profit3Percent).HasPrecision(9, 4);
             entity.Property(x => x.Loss3Percent).HasPrecision(9, 4);
             entity.Property(x => x.Minutes3).HasPrecision(9, 4);
+            entity.Property(x => x.SellFirst).HasDefaultValue(15);
+            entity.Property(x => x.SellLater).HasDefaultValue(30);
+            entity.Property(x => x.SellAfterLoss).HasDefaultValue(50);
             entity.HasOne(x => x.User)
                 .WithMany()
                 .HasForeignKey(x => x.UserId)

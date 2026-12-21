@@ -44,6 +44,9 @@ public class UserTradeSetting
     public decimal Profit3Percent { get; set; }
     public decimal Loss3Percent { get; set; }
     public decimal Minutes3 { get; set; }
+    public int SellFirst { get; set; } = 15;
+    public int SellLater { get; set; } = 30;
+    public int SellAfterLoss { get; set; } = 50;
     public AppUser? User { get; set; }
 }
 
