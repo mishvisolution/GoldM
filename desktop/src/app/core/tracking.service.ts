@@ -357,7 +357,7 @@ export class TrackingService {
     this.sessionStartedAt.set(startedAt);
     this.lastMarkedSell = openTrade?.sellPrice ?? null;
     if (openTrade) {
-      this.plan = { open: { price: openTrade.buyPrice, lots: 1 }, lastSell: null, realized: 0, scenario: 'S4', sellHistory: [], buys: 1, losses: 0, wide: false };
+      this.plan = { open: { price: openTrade.buyPrice, lots: 1 }, lastSell: null, lastExitSell: null, realized: 0, scenario: 'S4', sellHistory: [], buys: 1, losses: 0, wide: false };
       this.planBadge.set('S4');
       this.planNote.set(`S4. Open lot resumed. After profit reaches ${this.trade.profitPercent()}%, hold until Sell drops. Sell a loss at ${this.trade.lossPercent()}%.`);
     } else {

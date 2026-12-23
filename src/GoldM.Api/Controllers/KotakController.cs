@@ -108,7 +108,7 @@ public class KotakController(
         var session = CurrentSession();
         if (session is null)
         {
-            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+            return Conflict(new { message = "Connect to Kotak Neo first." });
         }
 
         try
@@ -133,7 +133,7 @@ public class KotakController(
         var session = CurrentSession();
         if (session is null)
         {
-            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+            return Conflict(new { message = "Connect to Kotak Neo first." });
         }
 
         try
@@ -152,7 +152,7 @@ public class KotakController(
         var session = CurrentSession();
         if (session is null)
         {
-            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+            return Conflict(new { message = "Connect to Kotak Neo first." });
         }
 
         if (string.IsNullOrWhiteSpace(name))
@@ -176,7 +176,7 @@ public class KotakController(
         var session = CurrentSession();
         if (session is null)
         {
-            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+            return Conflict(new { message = "Connect to Kotak Neo first." });
         }
 
         if (string.IsNullOrWhiteSpace(symbols))
@@ -206,7 +206,7 @@ public class KotakController(
         var session = CurrentSession();
         if (session is null)
         {
-            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+            return Conflict(new { message = "Connect to Kotak Neo first." });
         }
 
         token = (token ?? "").Trim();
@@ -241,7 +241,7 @@ public class KotakController(
         var session = CurrentSession();
         if (session is null)
         {
-            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+            return Conflict(new { message = "Connect to Kotak Neo first." });
         }
 
         var exchange = (request.Exchange ?? "").Trim().ToLowerInvariant();
@@ -300,7 +300,7 @@ public class KotakController(
         var session = CurrentSession();
         if (session is null)
         {
-            return Unauthorized(new { message = "Connect to Kotak Neo first." });
+            return Conflict(new { message = "Connect to Kotak Neo first." });
         }
 
         try

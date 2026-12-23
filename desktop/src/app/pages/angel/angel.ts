@@ -1086,6 +1086,7 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
   const soldAt = decision.action === 'sell' && angelSell != null && angelSell > 0 ? angelSell : decision.price;
   if (decision.action === 'sell' && angelSell != null && angelSell > 0) {
     decision.plan.lastSell = angelSell;
+    decision.plan.lastExitSell = angelSell;
     if (entry != null) Object.assign(decision.plan, afterTrade(board.plan, netUnitProfit('Angel', entry, angelSell, tradeLots, lotSize)));
   }
   let rounds = board.rounds;
@@ -1166,7 +1167,7 @@ function closeHeld(board: StrikeBoard, price: number, lots = 1, lotSize = 1): St
   const realized = roundMoney(rounds.filter((row) => row.status === 'Sold').reduce((sum, row) => sum + row.profit, 0));
   return {
     ...board,
-    plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [], buys: Math.max(1, board.plan.buys ?? 0), ...afterTrade(board.plan, profit) },
+    plan: { open: null, lastSell: price, lastExitSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [], buys: Math.max(1, board.plan.buys ?? 0), ...afterTrade(board.plan, profit) },
     rounds: replaced ? rounds : [...rounds, { at: new Date().toISOString(), closedAt: new Date().toISOString(), buyPrice: entry, sellPrice: price, profit, status: 'Sold', scenario: 'S6' }],
     seenBuy: null,
     seenSell: null,

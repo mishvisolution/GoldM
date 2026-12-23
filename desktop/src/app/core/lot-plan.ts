@@ -32,6 +32,7 @@ export function newBuysClosed(now = new Date()): boolean {
 export interface LotPlan {
   open: OpenLot | null;
   lastSell: number | null;
+  lastExitSell: number | null;
   realized: number;
   scenario: string;
   sellHistory: number[];
@@ -116,18 +117,19 @@ export const LOT_SCENARIOS: LotScenario[] = [
   { code: 'S5', title: 'Sell at the loss gap', detail: 'A lot is open and the loss from the Buy price reaches the loss gap. Sell the lot.' },
   { code: 'S6', title: 'Book a profit', detail: 'A lot is open, the profit gap was reached, and Sell started to drop. Sell the lot and book the profit.' },
   { code: 'S7', title: 'No lot size', detail: 'Sell price is rising, but lot size is empty. No buy.' },
-  { code: 'S8', title: 'Sell window not rising', detail: 'The first buy, later buys, and buys after 2 losses in a row wait for the Sell counts in Trade settings. No buy if those prices are falling, flat, or holding below their high.' },
+  { code: 'S8', title: 'Sell window not rising', detail: 'The first buy, later buys, and buys after 2 losses in a row wait for the Sell counts in Trade settings. No buy if those prices are falling, flat, or holding below their high. After a sell, no new buy while Sell is still above that sell price.' },
   { code: 'S0', title: 'No usable quote', detail: 'Buy or Sell is missing, or Buy is not above Sell.' }
 ];
 
 export function emptyPlan(): LotPlan {
-  return { open: null, lastSell: null, realized: 0, scenario: 'S1', sellHistory: [], buys: 0, losses: 0, wide: false };
+  return { open: null, lastSell: null, lastExitSell: null, realized: 0, scenario: 'S1', sellHistory: [], buys: 0, losses: 0, wide: false };
 }
 
 export function normalizePlan(plan: LotPlan, store = sellStoreOf()): LotPlan {
   return {
     open: plan.open ? { ...plan.open, profitReady: plan.open.profitReady === true } : null,
     lastSell: plan.lastSell ?? null,
+    lastExitSell: plan.lastExitSell ?? null,
     realized: plan.realized ?? 0,
     scenario: plan.scenario || 'S1',
     sellHistory: sellWindow(plan, store),
@@ -281,6 +283,21 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
   if (sell > previous && newBuysClosed()) {
     return result(current, 'hold', sell, 0, null, 'S2', `Sell price rose from ${round(previous)} to ${round(sell)}. No new buy after 11:35 PM.`, sell, current.realized, null, history);
   }
+  if (sell > previous && current.lastExitSell != null && sell > current.lastExitSell) {
+    return result(
+      current,
+      'hold',
+      sell,
+      0,
+      null,
+      'S8',
+      `Sell price ${round(sell)} is above the last sell ${round(current.lastExitSell)}. Waiting for a lower price before the next buy.`,
+      sell,
+      current.realized,
+      null,
+      history
+    );
+  }
   if (sell > previous) {
     return result(
       current,
@@ -416,6 +433,7 @@ function result(
     plan: {
       open,
       lastSell,
+      lastExitSell: action === 'sell' ? lastSell : plan.lastExitSell ?? null,
       realized,
       scenario,
       sellHistory,

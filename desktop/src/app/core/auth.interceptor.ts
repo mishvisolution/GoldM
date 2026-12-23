@@ -15,7 +15,7 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   return next(authed).pipe(
     tap({
       error: (error) => {
-        if (error?.status === 401 && !request.url.includes('/api/auth/login')) {
+        if (error?.status === 401 && !request.url.includes('/api/auth/login') && !kotakBrokerMiss(request.url, error)) {
           session.clear();
           void router.navigate(['/login']);
         }
@@ -23,3 +23,9 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
     })
   );
 };
+
+function kotakBrokerMiss(url: string, error: { error?: unknown }): boolean {
+  if (!url.includes('/api/kotak/')) return false;
+  const message = error.error && typeof error.error === 'object' ? (error.error as { message?: unknown }).message : null;
+  return typeof message === 'string' && message.includes('Connect to Kotak Neo first');
+}

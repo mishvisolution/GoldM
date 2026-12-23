@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { effect, inject, Injectable, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AngelPosition, DepthQuote, PriceBar } from './angel.service';
@@ -101,6 +101,11 @@ export class KotakService {
   }
 
   disconnect(): void {
+    this.markSignedOut();
+    void firstValueFrom(this.http.post(`${API_BASE}/api/kotak/disconnect`, {})).catch(() => undefined);
+  }
+
+  private markSignedOut(): void {
     this.connected.set(false);
     this.status.set('Signed out');
     this.balance.set(null);
@@ -108,7 +113,6 @@ export class KotakService {
     this.prices.set({});
     this.books.set({});
     this.stopQuotes();
-    void firstValueFrom(this.http.post(`${API_BASE}/api/kotak/disconnect`, {})).catch(() => undefined);
   }
 
   commodities(): Promise<Commodity[]> {
@@ -293,10 +297,13 @@ export class KotakService {
         void this.loadBalance();
         this.startQuotes();
       }
-    } catch {
+    } catch (error) {
       if (ticket !== this.loadTicket || this.profileUser !== userId) return;
-      this.connected.set(false);
-      this.status.set('Signed out');
+      if (kotakSessionMiss(error)) this.markSignedOut();
+      else {
+        this.connected.set(false);
+        this.status.set('Signed out');
+      }
     }
   }
 
@@ -370,7 +377,11 @@ export class KotakService {
               sell: bestBid(depth?.buy)
             };
           }
-        } catch {
+        } catch (error) {
+          if (kotakSessionMiss(error)) {
+            this.markSignedOut();
+            return;
+          }
           // Keep the quotes already read. The next poll retries this batch.
         }
       }
@@ -553,4 +564,11 @@ function text(value: unknown): string {
 function money(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
+}
+
+function kotakSessionMiss(error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse)) return false;
+  if (error.status !== 401 && error.status !== 409) return false;
+  const message = error.error && typeof error.error === 'object' ? error.error.message : null;
+  return typeof message === 'string' && message.includes('Connect to Kotak Neo first');
 }
