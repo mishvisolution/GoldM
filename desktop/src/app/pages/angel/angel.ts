@@ -8,6 +8,7 @@ import { DeskLock } from '../../core/desk-lock';
 import { RunningStrikes } from '../../core/running-strikes';
 import { currentUserId, readUserItem, writeUserItem } from '../../core/user-store';
 import { afterTrade, decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, normalizePlan, SellWindows, sellKeepSize, sellStoreOf, sellTail, TradeWindow } from '../../core/lot-plan';
+import { netMarkSell, netUnitProfit } from '../../core/trade-charges';
 import { MarketService } from '../../core/market.service';
 import { ReportService } from '../../core/report.service';
 import { Commodity, GoldMiniContract } from '../../core/models';
@@ -115,6 +116,7 @@ export class AngelPage implements OnInit, OnDestroy {
   readonly commodity = signal(readUserItem(currentUserId(), 'commodity') || 'GOLDM');
   readonly desks = signal<CommodityDesk[]>([]);
   readonly boards = signal<StrikeBoard[]>([]);
+  private watchKey = '';
   readonly initiated = computed(() => this.desks().some((desk) => desk.commodity === this.commodity()));
   readonly filterRows: { key: FilterKey; label: string; step: string }[][] = [
     [
@@ -160,6 +162,13 @@ export class AngelPage implements OnInit, OnDestroy {
     effect(() => {
       if (this.popup()) return;
       for (const board of this.boards()) saveBoardState(board.expiry, board);
+    });
+    effect(() => {
+      this.angel.prices();
+      this.angel.connected();
+      this.desks();
+      this.boards();
+      this.syncWatch();
     });
   }
 
@@ -287,6 +296,7 @@ export class AngelPage implements OnInit, OnDestroy {
 
   setStrikeFilter(desk: CommodityDesk, event: Event): void {
     this.patchDesk(desk.commodity, { strikeFilter: (event.target as HTMLInputElement).value });
+    this.syncWatch();
   }
 
   setLots(desk: CommodityDesk, event: Event): void {
@@ -297,7 +307,14 @@ export class AngelPage implements OnInit, OnDestroy {
   }
 
   visibleRows(desk: CommodityDesk): ChainRow[] {
-    return filterStrikes(desk.rows, desk.strikeFilter);
+    return this.chainRows(desk);
+  }
+
+  chainEmpty(desk: CommodityDesk): string {
+    if (desk.strikeFilter.replace(/\D/g, '')) return 'No strike matches that filter.';
+    if (!desk.rows.length) return 'No options were found for this expiry.';
+    if (this.price(desk.future) == null) return 'Waiting for the Angel One future price.';
+    return 'No Angel One strike is available for this expiry.';
   }
 
   atm(desk: CommodityDesk): number | null {
@@ -339,7 +356,8 @@ export class AngelPage implements OnInit, OnDestroy {
         const filled = await this.angel.sendOrder(contract, 'SELL', board.plan.open.lots);
         if (filled != null && filled > 0) price = filled;
       }
-      this.boards.update((list) => list.map((item) => item.key === board.key ? closeHeld(item, price) : item));
+      const lots = live ? Math.max(1, board.plan.open.lots) : 1;
+      this.boards.update((list) => list.map((item) => item.key === board.key ? closeHeld(item, price, lots, contract?.lotSize || 1) : item));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The sell could not be sent.';
       this.error.set(message);
@@ -587,6 +605,15 @@ export class AngelPage implements OnInit, OnDestroy {
     return board.side === 'CE' ? board.call : board.put;
   }
 
+  listProfit(board: StrikeBoard, round: AlgoRound): number {
+    const lots = this.liveTrading() ? Math.max(1, Math.round(this.strikeValue(board, 'lotSize')) || 1) : 1;
+    return roundMoney(netUnitProfit('Angel', round.buyPrice, round.sellPrice, lots, this.contractOf(board)?.lotSize || 1));
+  }
+
+  listRealized(board: StrikeBoard): number {
+    return roundMoney(board.rounds.filter((round) => round.status === 'Sold').reduce((sum, round) => sum + this.listProfit(board, round), 0));
+  }
+
   boardPrice(board: StrikeBoard): number | null {
     const contract = this.contractOf(board);
     if (!contract) return null;
@@ -804,7 +831,9 @@ export class AngelPage implements OnInit, OnDestroy {
       const active = step === 'filter2' ? windows[1] : step === 'filter3' ? windows[2] : windows[0];
       if (buy === board.seenBuy && sell === board.seenSell && active.profit === board.seenProfit && active.loss === board.seenLoss && step === board.seenStage) return board;
       const lots = live ? Math.max(0, Math.round(this.strikeValue(board, 'lotSize'))) : 1;
-      const decision = decideLot(board.plan, buy, sell, lots, active.profit, active.loss, step === 'exit', this.trade.sellWindows());
+      const lotSize = contract?.lotSize || 1;
+      const mark = board.plan.open ? netMarkSell('Angel', board.plan.open.price, sell, Math.max(1, lots), lotSize) : sell;
+      const decision = decideLot(board.plan, buy, sell, lots, active.profit, active.loss, step === 'exit', this.trade.sellWindows(), mark);
       if (live && (decision.action === 'buy' || decision.action === 'sell')) {
         if (!contract) {
           changed = true;
@@ -815,7 +844,7 @@ export class AngelPage implements OnInit, OnDestroy {
         void this.angel.sendOrder(contract, decision.action === 'buy' ? 'BUY' : 'SELL', decision.lots)
           .then((filled) => {
             this.boards.update((list) => list.map((item) =>
-              item.key === board.key ? stepBoard(item, buy, sell, active.profit, active.loss, lots, filled, step === 'exit', step, this.trade.sellWindows()) : item
+              item.key === board.key ? stepBoard(item, buy, sell, active.profit, active.loss, lots, filled, step === 'exit', step, this.trade.sellWindows(), lotSize) : item
             ));
           })
           .catch((error) => {
@@ -833,7 +862,7 @@ export class AngelPage implements OnInit, OnDestroy {
         return board;
       }
       changed = true;
-      return stepBoard(board, buy, sell, active.profit, active.loss, lots, null, step === 'exit', step, this.trade.sellWindows());
+      return stepBoard(board, buy, sell, active.profit, active.loss, lots, null, step === 'exit', step, this.trade.sellWindows(), lotSize);
     });
     if (changed) this.boards.set(next);
   }
@@ -869,12 +898,43 @@ export class AngelPage implements OnInit, OnDestroy {
     this.boards.update((list) => list.map((board) => board.key === key ? { ...board, ...change } : board));
   }
 
+  private chainRows(desk: CommodityDesk): ChainRow[] {
+    if (desk.strikeFilter.replace(/\D/g, '')) return filterStrikes(desk.rows, desk.strikeFilter);
+    return this.angelRows(desk);
+  }
+
+  private angelRows(desk: CommodityDesk): ChainRow[] {
+    const future = this.price(desk.future);
+    const atm = nearestStrike(desk.rows, future ?? undefined);
+    if (atm == null) return [];
+    const index = desk.rows.findIndex((row) => row.strike === atm);
+    if (index < 0) return [];
+    const start = Math.max(0, index - ANGEL_STRIKES_BELOW);
+    const end = Math.min(desk.rows.length, index + ANGEL_STRIKES_ABOVE + 1);
+    let rows = desk.rows.slice(start, end);
+    const prices = this.angel.prices();
+    const quoted = rows.filter((row) => angelQuoted(row, prices));
+    if (quoted.length) rows = quoted;
+    for (const board of this.boards()) {
+      if (board.commodity !== desk.commodity || board.expiry !== desk.expiry) continue;
+      if (rows.some((row) => row.strike === board.strike)) continue;
+      const extra = desk.rows.find((row) => row.strike === board.strike);
+      if (extra) rows = [...rows, extra].sort((left, right) => left.strike - right.strike);
+    }
+    return rows;
+  }
+
   private syncWatch(): void {
-    const watched = this.desks().flatMap((desk) => [desk.future, ...desk.rows.flatMap((row) => [row.call, row.put])]).filter((contract): contract is GoldMiniContract => !!contract);
+    const watched = this.desks().flatMap((desk) => [desk.future, ...this.chainRows(desk).flatMap((row) => [row.call, row.put])]).filter((contract): contract is GoldMiniContract => !!contract);
     const held = this.boards().flatMap((board) => [board.call, board.put]).filter((contract): contract is GoldMiniContract => !!contract);
     const unique = new Map<string, GoldMiniContract>();
     for (const contract of [...watched, ...held]) unique.set(contract.token, contract);
-    this.angel.watch([...unique.values()], this.depthTokens());
+    const contracts = [...unique.values()];
+    const depth = this.depthTokens();
+    const key = `${this.angel.connected() ? 1 : 0}|${contracts.map((contract) => contract.token).join(',')}|${depth.join(',')}`;
+    if (key === this.watchKey) return;
+    this.watchKey = key;
+    this.angel.watch(contracts, depth);
   }
 
   private depthTokens(): string[] {
@@ -1018,13 +1078,15 @@ function filterNumber(value: number | null, fallback: number, key: FilterKey): n
   return Math.min(100000, value);
 }
 
-function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1, angelSell: number | null = null, exitNow = false, step: FilterStep | 'flat' = 'flat', windows?: SellWindows): StrikeBoard {
-  const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent, exitNow, windows);
+function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1, angelSell: number | null = null, exitNow = false, step: FilterStep | 'flat' = 'flat', windows?: SellWindows, lotSize = 1): StrikeBoard {
+  const tradeLots = Math.max(1, lots);
+  const mark = board.plan.open ? netMarkSell('Angel', board.plan.open.price, sell, tradeLots, lotSize) : sell;
+  const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent, exitNow, windows, mark);
   const entry = board.plan.open?.price ?? null;
   const soldAt = decision.action === 'sell' && angelSell != null && angelSell > 0 ? angelSell : decision.price;
   if (decision.action === 'sell' && angelSell != null && angelSell > 0) {
     decision.plan.lastSell = angelSell;
-    if (entry != null) Object.assign(decision.plan, afterTrade(board.plan, angelSell - entry));
+    if (entry != null) Object.assign(decision.plan, afterTrade(board.plan, netUnitProfit('Angel', entry, angelSell, tradeLots, lotSize)));
   }
   let rounds = board.rounds;
   const at = new Date().toISOString();
@@ -1036,16 +1098,16 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
       buySellPrice: decision.buySell ?? sell,
       buySells: decision.buyWindow ?? [],
       buySellsLong: decision.buyWindowLong ?? [],
-      profit: roundMoney(sell - decision.price),
+      profit: roundMoney(netUnitProfit('Angel', decision.price, sell, tradeLots, lotSize)),
       status: 'Hold',
       scenario: decision.scenario
     }];
   } else if (decision.action === 'hold' && decision.plan.open) {
     rounds = rounds.map((row, index) => index === rounds.length - 1 && row.status === 'Hold'
-      ? { ...row, sellPrice: sell, profit: roundMoney(sell - row.buyPrice), scenario: decision.scenario }
+      ? { ...row, sellPrice: sell, profit: roundMoney(netUnitProfit('Angel', row.buyPrice, sell, tradeLots, lotSize)), scenario: decision.scenario }
       : row);
   } else if (decision.action === 'sell' && entry != null) {
-    const profit = roundMoney(soldAt - entry);
+    const profit = roundMoney(netUnitProfit('Angel', entry, soldAt, tradeLots, lotSize));
     const hold = [...rounds].reverse().findIndex((row) => row.status === 'Hold');
     if (hold < 0) {
       rounds = [...rounds, { at, closedAt: at, buyPrice: entry, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario }];
@@ -1055,6 +1117,7 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
         ? { ...row, closedAt: at, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario }
         : row);
     }
+    decision.plan.realized = roundMoney(rounds.filter((row) => row.status === 'Sold').reduce((sum, row) => sum + row.profit, 0));
   }
   return {
     ...board,
@@ -1089,9 +1152,9 @@ function stepLabel(step: string): string {
   return '';
 }
 
-function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
+function closeHeld(board: StrikeBoard, price: number, lots = 1, lotSize = 1): StrikeBoard {
   const entry = board.plan.open?.price ?? price;
-  const profit = roundMoney(price - entry);
+  const profit = roundMoney(netUnitProfit('Angel', entry, price, lots, lotSize));
   let replaced = false;
   const rounds = [...board.rounds].reverse().map((row) => {
     if (!replaced && row.status === 'Hold') {
@@ -1100,7 +1163,7 @@ function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
     }
     return row;
   }).reverse();
-  const realized = roundMoney(board.plan.realized + profit);
+  const realized = roundMoney(rounds.filter((row) => row.status === 'Sold').reduce((sum, row) => sum + row.profit, 0));
   return {
     ...board,
     plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [], buys: Math.max(1, board.plan.buys ?? 0), ...afterTrade(board.plan, profit) },
@@ -1120,6 +1183,15 @@ function sameSells(left: number[] | undefined, right: number[] | undefined): boo
   const a = left ?? [];
   const b = right ?? [];
   return a.length === b.length && a.every((price, index) => price === b[index]);
+}
+
+const ANGEL_STRIKES_BELOW = 8;
+const ANGEL_STRIKES_ABOVE = 7;
+
+function angelQuoted(row: ChainRow, prices: Record<string, number>): boolean {
+  const call = row.call ? prices[row.call.token] : undefined;
+  const put = row.put ? prices[row.put.token] : undefined;
+  return (call != null && call > 0) || (put != null && put > 0);
 }
 
 function filterStrikes(rows: ChainRow[], query: string): ChainRow[] {

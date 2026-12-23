@@ -198,7 +198,7 @@
               <section class="strike-panel">
               <div class="plan-head">
                 <h2>{{ board.view.scenario }}</h2>
-                <strong [class.up]="board.view.realized > 0" [class.down]="board.view.realized < 0">{{ board.view.realized | number:'1.2-2' }}</strong>
+                <strong [class.up]="listRealized(board) > 0" [class.down]="listRealized(board) < 0">{{ listRealized(board) | number:'1.2-2' }}</strong>
               </div>
               <p>{{ board.trading ? board.view.note : 'Trading is stopped for this strike.' }}</p>
               <div class="sell-fifo">
@@ -268,7 +268,7 @@
                               <button type="button" class="round-sell" [disabled]="isSending(board.key)" (click)="sellHeld(board)">Sell</button>
                             }
                           </td>
-                          <td [class.up]="round.profit > 0" [class.down]="round.profit < 0">{{ round.profit | number:'1.2-2' }}</td>
+                          <td [class.up]="listProfit(board, round) > 0" [class.down]="listProfit(board, round) < 0">{{ listProfit(board, round) | number:'1.2-2' }}</td>
                         </tr>
                       }
                     </tbody>

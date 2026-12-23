@@ -2,6 +2,7 @@ export interface OpenLot {
   price: number;
   lots: number;
   at?: number;
+  profitReady?: boolean;
 }
 
 export interface TradeWindow {
@@ -111,9 +112,9 @@ export const LOT_SCENARIOS: LotScenario[] = [
   { code: 'S1', title: 'First sell price', detail: 'The first Sell price is saved. No buy, because there is no earlier Sell price.' },
   { code: 'S2', title: 'Sell not rising', detail: 'Sell price is unchanged or lower than the last Sell price. The market is not starting up, so no buy.' },
   { code: 'S3', title: 'Buy on rising sell', detail: 'Buy when the Sell price is higher than the last Sell price. The first buy, later buys, and buys after 2 losses in a row use the Sell counts in Trade settings. Those prices must be getting up and still at their high.' },
-  { code: 'S4', title: 'Hold inside the gap', detail: 'A lot is open. Hold while the profit is under the profit gap and the loss is under the loss gap.' },
+  { code: 'S4', title: 'Hold inside the gap', detail: 'A lot is open. Hold while the profit is under the profit gap and the loss is under the loss gap. After the profit gap is reached, hold while Sell is rising or unchanged, and sell when Sell drops.' },
   { code: 'S5', title: 'Sell at the loss gap', detail: 'A lot is open and the loss from the Buy price reaches the loss gap. Sell the lot.' },
-  { code: 'S6', title: 'Book a profit', detail: 'A lot is open and the profit from the Buy price reaches the profit gap. Sell the lot and book the profit.' },
+  { code: 'S6', title: 'Book a profit', detail: 'A lot is open, the profit gap was reached, and Sell started to drop. Sell the lot and book the profit.' },
   { code: 'S7', title: 'No lot size', detail: 'Sell price is rising, but lot size is empty. No buy.' },
   { code: 'S8', title: 'Sell window not rising', detail: 'The first buy, later buys, and buys after 2 losses in a row wait for the Sell counts in Trade settings. No buy if those prices are falling, flat, or holding below their high.' },
   { code: 'S0', title: 'No usable quote', detail: 'Buy or Sell is missing, or Buy is not above Sell.' }
@@ -125,7 +126,7 @@ export function emptyPlan(): LotPlan {
 
 export function normalizePlan(plan: LotPlan, store = sellStoreOf()): LotPlan {
   return {
-    open: plan.open ?? null,
+    open: plan.open ? { ...plan.open, profitReady: plan.open.profitReady === true } : null,
     lastSell: plan.lastSell ?? null,
     realized: plan.realized ?? 0,
     scenario: plan.scenario || 'S1',
@@ -142,7 +143,7 @@ export function logSell(plan: LotPlan, sell: number | null | undefined, store = 
   return { ...current, sellHistory: rememberSell(current.sellHistory, sell, store) };
 }
 
-export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number, profitPercent = 2.5, lossPercent = 2.5, exitNow = false, windows: SellWindows = activeSellWindows): LotDecision {
+export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number, profitPercent = 2.5, lossPercent = 2.5, exitNow = false, windows: SellWindows = activeSellWindows, markSell?: number | null): LotDecision {
   const clean = cleanSellWindows(windows);
   const store = sellStoreOf(clean);
   const current = normalizePlan(plan, store);
@@ -154,9 +155,10 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
   const prior = sellWindow(current, store);
   const history = rememberSell(prior, sell, store);
   const previous = current.lastSell;
+  const marked = typeof markSell === 'number' && Number.isFinite(markSell) ? markSell : sell;
 
   if (current.open && exitNow) {
-    const profit = round((sell - current.open.price) * current.open.lots);
+    const profit = round((marked - current.open.price) * current.open.lots);
     return result(
       current,
       'sell',
@@ -173,8 +175,8 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
   }
 
   if (current.open) {
-    const profit = round((sell - current.open.price) * current.open.lots);
-    const change = current.open.price > 0 ? (sell - current.open.price) / current.open.price : 0;
+    const profit = round((marked - current.open.price) * current.open.lots);
+    const change = current.open.price > 0 ? (marked - current.open.price) / current.open.price : 0;
     const lossGap = Math.max(0, lossPercent) / 100;
     const profitGap = Math.max(0, profitPercent) / 100;
     if (-change >= lossGap) {
@@ -185,14 +187,16 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
         current.open.lots,
         profit,
         'S5',
-        `Loss is ${percent(-change)} from buy ${round(current.open.price)}. The loss gap is ${lossPercent}%. Sell ${showLots(current.open.lots)}.`,
+        `Loss is ${percent(-change)} after charges from buy ${round(current.open.price)}. The loss gap is ${lossPercent}%. Sell ${showLots(current.open.lots)}.`,
         sell,
         round(current.realized + profit),
         null,
         history
       );
     }
-    if (change >= profitGap) {
+    const ready = current.open.profitReady === true || change >= profitGap;
+    const openLot = ready ? { ...current.open, profitReady: true } : current.open;
+    if (ready && previous != null && sell < previous) {
       return result(
         current,
         'sell',
@@ -200,7 +204,7 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
         current.open.lots,
         profit,
         'S6',
-        `Profit is ${percent(change)} from buy ${round(current.open.price)}. The profit gap is ${profitPercent}%. Book the profit.`,
+        `Profit gap ${profitPercent}% after charges was reached. Sell fell from ${round(previous)} to ${round(sell)}. Book the profit.`,
         sell,
         round(current.realized + profit),
         null,
@@ -215,6 +219,11 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
         : sell < previous
           ? `Sell price fell to ${round(sell)}. `
           : `Sell price is unchanged at ${round(sell)}. `;
+    const holdNote = ready
+      ? `Profit is ${percent(change)} after charges from buy ${round(current.open.price)}. The profit gap is ${profitPercent}%. Hold until Sell drops.`
+      : profit > 0
+        ? `Profit after charges is under ${profitPercent}%, so hold.`
+        : `Loss after charges is under ${lossPercent}%, so hold.`;
     return result(
       current,
       'hold',
@@ -222,10 +231,10 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
       current.open.lots,
       null,
       'S4',
-      `${saved}${move}${profit > 0 ? `Profit is under ${profitPercent}%, so hold.` : `Loss is under ${lossPercent}%, so hold.`}`,
+      `${saved}${move}${holdNote}`,
       sell,
       current.realized,
-      current.open,
+      openLot,
       history
     );
   }

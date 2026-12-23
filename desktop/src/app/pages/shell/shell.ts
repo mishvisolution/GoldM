@@ -12,6 +12,7 @@ import { KotakService } from '../../core/kotak.service';
 import { allowsAngel, allowsKotak } from '../../core/platforms';
 import { TrackingService } from '../../core/tracking.service';
 import { TradeSettings } from '../../core/trade-settings';
+import { AiSuggestService } from '../../core/ai-suggest.service';
 
 
 @Component({
@@ -28,6 +29,7 @@ export class ShellPage implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   readonly tracking = inject(TrackingService);
   readonly trade = inject(TradeSettings);
+  readonly ai = inject(AiSuggestService);
   readonly loadError = signal<string | null>(null);
   readonly captureActive = signal(this.router.url.startsWith('/capture'));
   readonly angelActive = signal(this.hidesSettings(this.router.url));
@@ -103,6 +105,7 @@ export class ShellPage implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.lotTimer != null) window.clearInterval(this.lotTimer);
+    this.ai.stop();
   }
 
   ngOnInit(): void {
@@ -135,6 +138,7 @@ export class ShellPage implements OnInit, OnDestroy {
     this.syncHolding(false);
     void this.syncLots();
     this.lotTimer = window.setInterval(() => void this.syncLots(), 5000);
+    this.ai.start();
   }
 
   isAdmin(): boolean {

@@ -78,6 +78,14 @@ export interface Commodity {
   name: string;
 }
 
+export interface GoldNewsItem {
+  title: string;
+  source: string;
+  feed: string;
+  publishedAt: string | null;
+  link: string;
+}
+
 export interface GoldMiniContract {
   token: string;
   symbol: string;

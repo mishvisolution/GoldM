@@ -52,6 +52,10 @@
     </div>
   </header>
 
+  <div class="ai-notice" [class.is-call]="ai.suggestion()?.side === 'CE'" [class.is-put]="ai.suggestion()?.side === 'PE'" [class.is-wait]="ai.suggestion()?.side === 'Wait'">
+    {{ ai.note() }}
+  </div>
+
   @if (angelMenu() || kotakMenu()) {
     <nav class="sub-nav">
       <a [routerLink]="angelMenu() ? '/angel/market' : '/kotak/market'" routerLinkActive="is-active">Market</a>

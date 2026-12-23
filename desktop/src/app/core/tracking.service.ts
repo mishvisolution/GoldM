@@ -359,7 +359,7 @@ export class TrackingService {
     if (openTrade) {
       this.plan = { open: { price: openTrade.buyPrice, lots: 1 }, lastSell: null, realized: 0, scenario: 'S4', sellHistory: [], buys: 1, losses: 0, wide: false };
       this.planBadge.set('S4');
-      this.planNote.set(`S4. Open lot resumed. Book profit at ${this.trade.profitPercent()}%. Sell a loss at ${this.trade.lossPercent()}%.`);
+      this.planNote.set(`S4. Open lot resumed. After profit reaches ${this.trade.profitPercent()}%, hold until Sell drops. Sell a loss at ${this.trade.lossPercent()}%.`);
     } else {
       this.plan = emptyPlan();
       this.planBadge.set('S1');

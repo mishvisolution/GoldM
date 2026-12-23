@@ -7,6 +7,7 @@ import { DeskLock } from '../../core/desk-lock';
 import { KotakService } from '../../core/kotak.service';
 import { MarketService } from '../../core/market.service';
 import { afterTrade, decideLot, emptyPlan, fifoSellPrices, filterStep, FilterStep, logSell, LotPlan, marketFalling, marketUp, SellWindows, sellKeepSize, sellTail, TradeWindow } from '../../core/lot-plan';
+import { netMarkSell, netUnitProfit } from '../../core/trade-charges';
 import { Commodity, GoldMiniContract } from '../../core/models';
 import { liveKotak } from '../../core/platforms';
 import { ReportService } from '../../core/report.service';
@@ -285,7 +286,8 @@ export class KotakPage implements OnInit, OnDestroy {
         const filled = await this.kotak.sendContract(contract, 'SELL', board.plan.open.lots);
         if (filled != null && filled > 0) price = filled;
       }
-      this.boards.update((list) => list.map((item) => item.key === board.key ? closeHeld(item, price) : item));
+      const lots = live ? Math.max(1, board.plan.open.lots) : 1;
+      this.boards.update((list) => list.map((item) => item.key === board.key ? closeHeld(item, price, lots, contract?.lotSize || 1) : item));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The sell could not be sent.';
       this.error.set(message);
@@ -477,6 +479,15 @@ export class KotakPage implements OnInit, OnDestroy {
 
   contractOf(board: StrikeBoard): GoldMiniContract | null {
     return board.side === 'CE' ? board.call : board.put;
+  }
+
+  listProfit(board: StrikeBoard, round: AlgoRound): number {
+    const lots = this.liveTrading() ? Math.max(1, Math.round(this.strikeValue(board, 'lotSize')) || 1) : 1;
+    return roundMoney(netUnitProfit('Kotak', round.buyPrice, round.sellPrice, lots, this.contractOf(board)?.lotSize || 1));
+  }
+
+  listRealized(board: StrikeBoard): number {
+    return roundMoney(board.rounds.filter((round) => round.status === 'Sold').reduce((sum, round) => sum + this.listProfit(board, round), 0));
   }
 
   boardPrice(board: StrikeBoard): number | null {
@@ -682,7 +693,9 @@ export class KotakPage implements OnInit, OnDestroy {
       const active = step === 'filter2' ? windows[1] : step === 'filter3' ? windows[2] : windows[0];
       if (buy === board.seenBuy && sell === board.seenSell && active.profit === board.seenProfit && active.loss === board.seenLoss && step === board.seenStage) return board;
       const lots = live ? Math.max(0, Math.round(this.strikeValue(board, 'lotSize'))) : 1;
-      const decision = decideLot(board.plan, buy, sell, lots, active.profit, active.loss, step === 'exit', this.trade.sellWindows());
+      const lotSize = contract?.lotSize || 1;
+      const mark = board.plan.open ? netMarkSell('Kotak', board.plan.open.price, sell, Math.max(1, lots), lotSize) : sell;
+      const decision = decideLot(board.plan, buy, sell, lots, active.profit, active.loss, step === 'exit', this.trade.sellWindows(), mark);
       if (live && (decision.action === 'buy' || decision.action === 'sell')) {
         if (!contract) {
           changed = true;
@@ -693,7 +706,7 @@ export class KotakPage implements OnInit, OnDestroy {
         void this.kotak.sendContract(contract, decision.action === 'buy' ? 'BUY' : 'SELL', decision.lots)
           .then((filled) => {
             this.boards.update((list) => list.map((item) =>
-              item.key === board.key ? stepBoard(item, buy, sell, active.profit, active.loss, lots, filled, step === 'exit', step, this.trade.sellWindows()) : item
+              item.key === board.key ? stepBoard(item, buy, sell, active.profit, active.loss, lots, filled, step === 'exit', step, this.trade.sellWindows(), lotSize) : item
             ));
           })
           .catch((error) => {
@@ -711,7 +724,7 @@ export class KotakPage implements OnInit, OnDestroy {
         return board;
       }
       changed = true;
-      return stepBoard(board, buy, sell, active.profit, active.loss, lots, null, step === 'exit', step, this.trade.sellWindows());
+      return stepBoard(board, buy, sell, active.profit, active.loss, lots, null, step === 'exit', step, this.trade.sellWindows(), lotSize);
     });
     if (changed) this.boards.set(next);
   }
@@ -854,13 +867,15 @@ function filterNumber(value: number | null, fallback: number, key: FilterKey): n
   return Math.min(100000, value);
 }
 
-function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1, filled: number | null = null, exitNow = false, step: FilterStep | 'flat' = 'flat', windows?: SellWindows): StrikeBoard {
-  const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent, exitNow, windows);
+function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent: number, lossPercent: number, lots = 1, filled: number | null = null, exitNow = false, step: FilterStep | 'flat' = 'flat', windows?: SellWindows, lotSize = 1): StrikeBoard {
+  const tradeLots = Math.max(1, lots);
+  const mark = board.plan.open ? netMarkSell('Kotak', board.plan.open.price, sell, tradeLots, lotSize) : sell;
+  const decision = decideLot(board.plan, buy, sell, lots, profitPercent, lossPercent, exitNow, windows, mark);
   const entry = board.plan.open?.price ?? null;
   const soldAt = decision.action === 'sell' && filled != null && filled > 0 ? filled : decision.price;
   if (decision.action === 'sell' && filled != null && filled > 0) {
     decision.plan.lastSell = filled;
-    if (entry != null) Object.assign(decision.plan, afterTrade(board.plan, filled - entry));
+    if (entry != null) Object.assign(decision.plan, afterTrade(board.plan, netUnitProfit('Kotak', entry, filled, tradeLots, lotSize)));
   }
   let rounds = board.rounds;
   const at = new Date().toISOString();
@@ -872,16 +887,16 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
       buySellPrice: decision.buySell ?? sell,
       buySells: decision.buyWindow ?? [],
       buySellsLong: decision.buyWindowLong ?? [],
-      profit: roundMoney(sell - decision.price),
+      profit: roundMoney(netUnitProfit('Kotak', decision.price, sell, tradeLots, lotSize)),
       status: 'Hold',
       scenario: decision.scenario
     }];
   } else if (decision.action === 'hold' && decision.plan.open) {
     rounds = rounds.map((row, index) => index === rounds.length - 1 && row.status === 'Hold'
-      ? { ...row, sellPrice: sell, profit: roundMoney(sell - row.buyPrice), scenario: decision.scenario }
+      ? { ...row, sellPrice: sell, profit: roundMoney(netUnitProfit('Kotak', row.buyPrice, sell, tradeLots, lotSize)), scenario: decision.scenario }
       : row);
   } else if (decision.action === 'sell' && entry != null) {
-    const profit = roundMoney(soldAt - entry);
+    const profit = roundMoney(netUnitProfit('Kotak', entry, soldAt, tradeLots, lotSize));
     const hold = [...rounds].reverse().findIndex((row) => row.status === 'Hold');
     if (hold < 0) {
       rounds = [...rounds, { at, closedAt: at, buyPrice: entry, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario }];
@@ -889,6 +904,7 @@ function stepBoard(board: StrikeBoard, buy: number, sell: number, profitPercent:
       const index = rounds.length - 1 - hold;
       rounds = rounds.map((row, rowIndex) => rowIndex === index ? { ...row, closedAt: at, sellPrice: soldAt, profit, status: 'Sold', scenario: decision.scenario } : row);
     }
+    decision.plan.realized = roundMoney(rounds.filter((row) => row.status === 'Sold').reduce((sum, row) => sum + row.profit, 0));
   }
   return {
     ...board,
@@ -916,9 +932,9 @@ function stepLabel(step: string): string {
   return '';
 }
 
-function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
+function closeHeld(board: StrikeBoard, price: number, lots = 1, lotSize = 1): StrikeBoard {
   const entry = board.plan.open?.price ?? price;
-  const profit = roundMoney(price - entry);
+  const profit = roundMoney(netUnitProfit('Kotak', entry, price, lots, lotSize));
   let replaced = false;
   const rounds = [...board.rounds].reverse().map((row) => {
     if (!replaced && row.status === 'Hold') {
@@ -927,7 +943,7 @@ function closeHeld(board: StrikeBoard, price: number): StrikeBoard {
     }
     return row;
   }).reverse();
-  const realized = roundMoney(board.plan.realized + profit);
+  const realized = roundMoney(rounds.filter((row) => row.status === 'Sold').reduce((sum, row) => sum + row.profit, 0));
   return {
     ...board,
     plan: { open: null, lastSell: price, realized, scenario: 'S6', sellHistory: board.plan.sellHistory ?? [], buys: Math.max(1, board.plan.buys ?? 0), ...afterTrade(board.plan, profit) },

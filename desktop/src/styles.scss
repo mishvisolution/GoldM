@@ -1127,6 +1127,13 @@ tr.is-picked { outline: 1px solid #93c5fd; }
   display: inline-flex; align-items: center; border: 1px solid #dde3ee; background: #fff; color: #1e293b;
 }
 .dash-link:hover { border-color: #1f4e79; color: #1f4e79; }
+.ai-notice {
+  margin: 0; padding: 0.55rem 1rem; border-bottom: 1px solid #fde68a;
+  background: #fffbeb; color: #92400e; font-size: 0.82rem; font-weight: 700;
+}
+.ai-notice.is-call { border-bottom-color: #86efac; background: #f0fdf4; color: #166534; }
+.ai-notice.is-put { border-bottom-color: #fda4af; background: #fff1f2; color: #9f1239; }
+.ai-notice.is-wait { border-bottom-color: #fde68a; background: #fffbeb; color: #92400e; }
 
 .report-filter {
   display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.7rem;

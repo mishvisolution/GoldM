@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { API_BASE } from './api';
-import { Candle, CaptureRegion, Commodity, DashboardSummary, GoldMiniChain, LotTrade, PriceTick, SaveRegionRequest } from './models';
+import { Candle, CaptureRegion, Commodity, DashboardSummary, GoldMiniChain, GoldNewsItem, LotTrade, PriceTick, SaveRegionRequest } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class MarketService {
@@ -30,6 +30,10 @@ export class MarketService {
 
   goldMini(): Promise<GoldMiniChain> {
     return this.chain('GOLDM');
+  }
+
+  goldNews(): Promise<GoldNewsItem[]> {
+    return firstValueFrom(this.http.get<GoldNewsItem[]>(`${API_BASE}/api/ai/news`));
   }
 
   summary(): Promise<DashboardSummary> {
