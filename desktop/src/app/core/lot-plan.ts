@@ -3,6 +3,7 @@ export interface OpenLot {
   lots: number;
   at?: number;
   profitReady?: boolean;
+  trailPercent?: number | null;
 }
 
 export interface TradeWindow {
@@ -113,11 +114,11 @@ export const LOT_SCENARIOS: LotScenario[] = [
   { code: 'S1', title: 'First sell price', detail: 'The first Sell price is saved. No buy, because there is no earlier Sell price.' },
   { code: 'S2', title: 'Sell not rising', detail: 'Sell price is unchanged or lower than the last Sell price. The market is not starting up, so no buy.' },
   { code: 'S3', title: 'Buy on rising sell', detail: 'Buy when the Sell price is higher than the last Sell price. The first buy, later buys, and buys after 2 losses in a row use the Sell counts in Trade settings. Those prices must be getting up and still at their high.' },
-  { code: 'S4', title: 'Hold inside the gap', detail: 'A lot is open. Hold while the profit is under the profit gap and the loss is under the loss gap. After the profit gap is reached, hold while Sell is rising or unchanged, and sell when Sell drops.' },
+  { code: 'S4', title: 'Hold inside the gap', detail: 'A lot is open. Hold while the profit is under the profit gap and the loss is under the loss gap. After the profit gap is reached, a Sell drop still holds if profit stays above that gap, and that lot then uses a new floor of current profit minus 0.25.' },
   { code: 'S5', title: 'Sell at the loss gap', detail: 'A lot is open and the loss from the Buy price reaches the loss gap. Sell the lot.' },
-  { code: 'S6', title: 'Book a profit', detail: 'A lot is open, the profit gap was reached, and Sell started to drop. Sell the lot and book the profit.' },
+  { code: 'S6', title: 'Book a profit', detail: 'A lot is open and profit is above the original profit gap but below that lot’s new profit floor, or Sell dropped back to the original profit gap. Sell the lot and book the profit.' },
   { code: 'S7', title: 'No lot size', detail: 'Sell price is rising, but lot size is empty. No buy.' },
-  { code: 'S8', title: 'Sell window not rising', detail: 'The first buy, later buys, and buys after 2 losses in a row wait for the Sell counts in Trade settings. No buy if those prices are falling, flat, or holding below their high. After a sell, no new buy while Sell is still above that sell price.' },
+  { code: 'S8', title: 'Sell window not rising', detail: 'The first buy, later buys, and buys after 2 losses in a row wait for the Sell counts in Trade settings. No buy if those prices are falling, flat, or holding below their high. After a profitable sell, no new buy while Sell is still above that sell price. After a loss, a rising jump can buy again.' },
   { code: 'S0', title: 'No usable quote', detail: 'Buy or Sell is missing, or Buy is not above Sell.' }
 ];
 
@@ -127,7 +128,7 @@ export function emptyPlan(): LotPlan {
 
 export function normalizePlan(plan: LotPlan, store = sellStoreOf()): LotPlan {
   return {
-    open: plan.open ? { ...plan.open, profitReady: plan.open.profitReady === true } : null,
+    open: plan.open ? { ...plan.open, profitReady: plan.open.profitReady === true, trailPercent: trailOf(plan.open.trailPercent) } : null,
     lastSell: plan.lastSell ?? null,
     lastExitSell: plan.lastExitSell ?? null,
     realized: plan.realized ?? 0,
@@ -197,8 +198,9 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
       );
     }
     const ready = current.open.profitReady === true || change >= profitGap;
-    const openLot = ready ? { ...current.open, profitReady: true } : current.open;
-    if (ready && previous != null && sell < previous) {
+    const changePct = change * 100;
+    const trail = trailOf(current.open.trailPercent);
+    if (ready && trail != null && changePct < trail) {
       return result(
         current,
         'sell',
@@ -206,13 +208,48 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
         current.open.lots,
         profit,
         'S6',
-        `Profit gap ${profitPercent}% after charges was reached. Sell fell from ${round(previous)} to ${round(sell)}. Book the profit.`,
+        changePct > profitPercent
+          ? `Profit is ${percent(change)} after charges, above ${profitPercent}% and below the lot floor ${round(trail)}%. Sell ${showLots(current.open.lots)}.`
+          : `Profit is ${percent(change)} after charges, below the lot floor ${round(trail)}% and the ${profitPercent}% profit gap. Sell ${showLots(current.open.lots)}.`,
         sell,
         round(current.realized + profit),
         null,
         history
       );
     }
+    if (ready && previous != null && sell < previous) {
+      if (changePct > profitPercent) {
+        const nextTrail = Math.max(trail ?? 0, round(changePct - 0.25));
+        const openLot = { ...current.open, profitReady: true, trailPercent: nextTrail };
+        return result(
+          current,
+          'hold',
+          sell,
+          current.open.lots,
+          null,
+          'S4',
+          `Sell fell from ${round(previous)} to ${round(sell)}. Profit is ${percent(change)} after charges, still above ${profitPercent}%. Hold. This lot now checks ${round(nextTrail)}%.`,
+          sell,
+          current.realized,
+          openLot,
+          history
+        );
+      }
+      return result(
+        current,
+        'sell',
+        sell,
+        current.open.lots,
+        profit,
+        'S6',
+        `Profit gap ${profitPercent}% after charges was reached. Sell fell from ${round(previous)} to ${round(sell)} and profit is ${percent(change)}. Book the profit.`,
+        sell,
+        round(current.realized + profit),
+        null,
+        history
+      );
+    }
+    const openLot = ready ? { ...current.open, profitReady: true, trailPercent: trail } : current.open;
     const saved = previous == null ? 'Open lot resumed. ' : '';
     const move = previous == null
       ? `Sell price ${round(sell)} saved. `
@@ -222,7 +259,9 @@ export function decideLot(plan: LotPlan, buy: number, sell: number, lots: number
           ? `Sell price fell to ${round(sell)}. `
           : `Sell price is unchanged at ${round(sell)}. `;
     const holdNote = ready
-      ? `Profit is ${percent(change)} after charges from buy ${round(current.open.price)}. The profit gap is ${profitPercent}%. Hold until Sell drops.`
+      ? trail != null
+        ? `Profit is ${percent(change)} after charges from buy ${round(current.open.price)}. This lot checks ${round(trail)}%. Hold while profit stays at or above that floor.`
+        : `Profit is ${percent(change)} after charges from buy ${round(current.open.price)}. The profit gap is ${profitPercent}%. Hold until Sell drops.`
       : profit > 0
         ? `Profit after charges is under ${profitPercent}%, so hold.`
         : `Loss after charges is under ${lossPercent}%, so hold.`;
@@ -433,7 +472,7 @@ function result(
     plan: {
       open,
       lastSell,
-      lastExitSell: action === 'sell' ? lastSell : plan.lastExitSell ?? null,
+      lastExitSell: action === 'sell' ? ((profit ?? 0) > 0 ? lastSell : null) : plan.lastExitSell ?? null,
       realized,
       scenario,
       sellHistory,
@@ -456,4 +495,8 @@ function showLots(value: number): string {
 
 function percent(ratio: number): string {
   return `${(ratio * 100).toFixed(2)}%`;
+}
+
+function trailOf(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
